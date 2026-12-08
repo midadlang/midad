@@ -567,3 +567,21 @@ fn the_copy_rule_holds_for_every_shape_but_the_assignment() {
     let out = run(body, "");
     assert_eq!(out, Ok("1 2\n1 2\n1 2\n2\n".to_string()));
 }
+
+// Interpolation, option A: `{name}` is a hole and a literal brace is written
+// `{{`. These two tests are the repro: they fail until the string literal is
+// split into parts, and they are what proves the rule the checker enforces.
+#[test]
+fn a_hole_in_a_string_prints_the_value() {
+    let out = run("```exec\nlet x = 7;\nprint(\"value {x} end\");\n```\n", "");
+    assert_eq!(out, Ok("value 7 end\n".to_string()));
+}
+
+#[test]
+fn a_doubled_brace_prints_one_brace() {
+    let out = run(
+        "```exec\nlet x = 7;\nprint(\"{{x}}\");\nlet doc = \"{{\\\"port\\\": 8080}}\";\nprint(doc);\n```\n",
+        "",
+    );
+    assert_eq!(out, Ok("{x}\n{\"port\": 8080}\n".to_string()));
+}
