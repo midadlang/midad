@@ -994,6 +994,26 @@ impl<'p, 'a> Ctx<'p, 'a> {
             ExprKind::Str(_) => Some(Str),
             ExprKind::Bool(_) => Some(Bool),
             ExprKind::OptNone => Some(Opt),
+            // A hole is `str` with no call in sight, so an option or a result
+            // here is an error rather than the warning `str(...)` carries: there
+            // is no written call to explain the `Some(1)` it would print.
+            ExprKind::Hole(inner) => match self.expr(inner, scope) {
+                Some(Opt) | Some(Res) => {
+                    self.diags.push(
+                        Diagnostic::new(
+                            "E0262",
+                            "a hole cannot print an option or a result: it would show `Some(1)` or `None`"
+                                .to_string(),
+                            e.span.start,
+                            e.span.len,
+                        )
+                        .help("bind the text first: `let t = unwrap_or(o, \"\");` then `{t}`"),
+                    );
+                    None
+                }
+                Some(_) => Some(Str),
+                None => None,
+            },
             ExprKind::Null => Some(Any),
             ExprKind::Try(inner) => {
                 match self.expr(inner, scope) {

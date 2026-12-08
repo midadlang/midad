@@ -582,10 +582,10 @@ fn a_hole_on_an_option_or_a_result_is_a_static_error() {
     // A hole in a string is the same surprise with no call in sight, so there it
     // is an error: the program says what it wants printed, or it does not build.
     let opt = with("```exec\nlet o = Some(1);\nprint(\"v {o}\");\n```\n");
-    assert_eq!(codes(&opt), vec![("E0262", 8)]);
+    assert_eq!(codes(&opt), vec![("E0262", 9)]);
     let res = with("```exec\nlet r = int.parse(\"x\");\nprint(\"v {r}\");\n```\n");
-    assert_eq!(codes(&res), vec![("E0262", 8)]);
+    assert_eq!(codes(&res), vec![("E0262", 9)]);
     // An explicit `str(o)` is a call the program wrote, so it keeps the warning.
     let explicit = with("```exec\nlet o = Some(1);\nprint(str(o));\n```\n");
-    assert_eq!(codes(&explicit), vec![("W011", 8)]);
+    assert_eq!(codes(&explicit), vec![("W011", 9)]);
 }

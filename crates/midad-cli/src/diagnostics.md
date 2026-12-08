@@ -160,6 +160,7 @@ at the call site and carries its own advice.
 | `E0243` | error | `if let {}` needs {}, found {}; or `{name}` takes N argument(s), got M | two different errors carry this code: the value after `if let` is not the shape the pattern needs (`Some(...)` matches an option, `Ok(...)` and `Err(...)` match a result), or a call passes the wrong number of arguments. The message says which one this is |
 | `E0260` | error | `{name}(...)` changes its first argument in place and answers nothing, so it has no value to use here | write `{name}(...)` as a statement of its own instead of `x = {name}(...)` |
 | `E0261` | error | the new map `{name}(...)` answers is thrown away, so this statement changes nothing | `{name}(...)` copies the map and answers the copy: assign it, as in `m = {name}(m, ...)` |
+| `E0262` | error | a hole in a string cannot print an option or a result | bind the text first with `unwrap_or(o, "")` and use the name: `{t}` |
 | `E0244` | error | the result of this call is unused | test it with `is_ok(...)`, handle both sides with `if let Err(e) = ...`, or discard it deliberately with `let _ = ...` |
 | `E0245` | error | `?` needs an option or result value, found {} | `?` unwraps an option or a result; on any other value, write the check out with `if` |
 | `E0246` | error | `?` can only be used in a function that returns an option or result (this one returns {}) | make the enclosing function return an option or a result, or handle the failure where it happens |

@@ -372,8 +372,9 @@ model reading the spec sees the flag without reading this section.
   `{{` and `}}` write a literal brace; a lone `{` or `}` is `E0100` with the
   escape in the help. The count is 0 to 20. Nothing else is a format: no width,
   no padding, no alignment, and `{name:>8}` is refused rather than half-honoured.
-  A hole on an `option` or a `result` prints what `str` prints (`None`,
-  `Some(3)`) and carries the same `W011` warning.
+  A hole on an `option` or a `result` is `E0262`, not the `W011` warning
+  `str(...)` carries: a hole has no call in sight to explain the `Some(1)` it
+  would print.
 - Integer overflow, division by zero, bad index, wrong dynamic type: runtime
   error with a span, never a panic. An HTTP request runs under a 50M-step budget
   and a 2-second wall-clock budget; `midad run` and a compiled binary have no

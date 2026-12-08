@@ -9,6 +9,12 @@ impl<'a> Emitter<'a> {
             ExprKind::Float(_) => Ok(Cty::Float),
             ExprKind::Bool(_) => Ok(Cty::Bool),
             ExprKind::Str(_) => Ok(Cty::Str),
+            // A hole stringifies the inner value, so its type is a string; the
+            // checker has already refused one over an option or a result.
+            ExprKind::Hole(inner) => {
+                self.ty(inner)?;
+                Ok(Cty::Str)
+            }
             ExprKind::Ident(n) => self
                 .vars
                 .get(n)
@@ -88,6 +94,16 @@ impl<'a> Emitter<'a> {
                 Some(i) => format!("(&mx_lit_{i})"),
                 None => return Err(NativeError::Backend("string literal missing from the table".into())),
             },
+            ExprKind::Hole(inner) => {
+                let v = self.expr(inner)?;
+                match self.ty(inner)? {
+                    Cty::Str => v,
+                    Cty::Int => format!("mx_of_long({v})"),
+                    Cty::Float => format!("mx_of_double({v})"),
+                    Cty::Bool => format!("mx_of_bool({v})"),
+                    _ => return Err(refuse("a hole over this type")),
+                }
+            }
             ExprKind::Ident(n) => {
                 if self.vars.contains_key(n) {
                     n.to_string()

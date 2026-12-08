@@ -250,6 +250,7 @@ impl<'a> Spec<'a> {
                     *n = c;
                 }
             }
+            ExprKind::Hole(inner) => self.expr(inner, env),
             ExprKind::List(items) => {
                 for i in items.iter_mut() {
                     self.expr(i, env);

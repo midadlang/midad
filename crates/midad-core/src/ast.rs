@@ -86,6 +86,12 @@ pub enum ExprKind<'a> {
     Unary(UnOp, Box<Expr<'a>>),
     Binary(BinOp, Box<Expr<'a>>, Box<Expr<'a>>),
     Call(&'a str, Vec<Expr<'a>>),
+    /// A value hole in a string, `{name}`: stringify what the inner expression
+    /// evaluates to. It is not a `str(...)` call the program wrote, so a hole
+    /// over an option or a result is a static error (E0262) rather than the
+    /// warning `str` carries: a hole has no visible call to explain the
+    /// `Some(1)` it would print.
+    Hole(Box<Expr<'a>>),
     /// Postfix `?`: unwrap a Some, or return None from the enclosing function.
     Try(Box<Expr<'a>>),
 }

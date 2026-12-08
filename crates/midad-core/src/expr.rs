@@ -312,7 +312,7 @@ fn too_deep(e: &Expr<'_>) -> Option<Span> {
         }
         let next = d + 1;
         match &e.kind {
-            ExprKind::Unary(_, a) | ExprKind::Try(a) => stack.push((a, next)),
+            ExprKind::Unary(_, a) | ExprKind::Try(a) | ExprKind::Hole(a) => stack.push((a, next)),
             ExprKind::Binary(_, a, b) => {
                 stack.push((a, next));
                 stack.push((b, next));
@@ -495,7 +495,7 @@ impl<'a> P<'a> {
             let e = match p {
                 TokPart::Lit(s) => Expr { kind: ExprKind::Str(s), span },
                 TokPart::Hole(name, None) => Expr {
-                    kind: ExprKind::Call("str", vec![Expr { kind: ExprKind::Ident(name), span }]),
+                    kind: ExprKind::Hole(Box::new(Expr { kind: ExprKind::Ident(name), span })),
                     span,
                 },
                 TokPart::Hole(name, Some(n)) => Expr {

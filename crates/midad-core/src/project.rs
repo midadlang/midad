@@ -654,6 +654,7 @@ impl<'x, 'a> Renamer<'x, 'a> {
                     *n = new;
                 }
             }
+            ExprKind::Hole(inner) => self.expr(inner),
             ExprKind::Call(name, args) => {
                 let is_html = *name == "html";
                 if let Some(new) = self.name(name) {

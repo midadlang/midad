@@ -1192,6 +1192,9 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
             ExprKind::Bool(b) => Value::Bool(*b),
             ExprKind::OptNone => Value::Option(None),
             ExprKind::Null => Value::Null,
+            // A hole prints the same text `str` would; the checker has already
+            // refused one over an option or a result (E0262).
+            ExprKind::Hole(inner) => Value::Str(self.eval(inner, scopes)?.display()),
             ExprKind::Try(inner) => match self.eval(inner, scopes)? {
                 Value::Option(Some(v)) => *v,
                 Value::Option(None) => {
