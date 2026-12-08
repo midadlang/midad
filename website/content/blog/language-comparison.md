@@ -45,7 +45,7 @@ A Python-like language for CPUs, GPUs and AI accelerators, at 1.0 with source st
 
 ## midad
 
-MIT, four days old, pre-1.0 at v0.5.1, one star, no package manager, and no users outside its author. It is the smallest thing on this page by every measure.
+MIT, first released on 4 December 2026, pre-1.0 at v0.6.0, one star, no package manager, and no users outside its author. It is the smallest thing on this page by every measure.
 
 **Where authority lives:** in the source, as text. The frontmatter declares the files, hosts, addresses and processes the program may touch; the checker refuses an undeclared one before the program runs and names the grant to add; the interpreter checks the same grants again at each call site; a native build refuses a wildcard. The program is a Markdown document, so the prose and the code cannot drift apart.
 
