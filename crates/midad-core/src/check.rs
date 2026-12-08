@@ -470,10 +470,15 @@ pub fn check<'a>(prog: &Program<'a>) -> Vec<Diagnostic> {
     let perms = &prog.front.permissions;
 
     for n in &prog.natives {
-        if !has_perm(&perms.ffi, n.lib) {
+        // A `native:` block names a library to open; an `extern "C" fn` names a
+        // symbol the build links in. Both are the `ffi` grant, keyed by whatever
+        // the declaration named.
+        let key = if n.lib.is_empty() { n.symbol } else { n.lib };
+        if !has_perm(&perms.ffi, key) {
+            let what = if n.lib.is_empty() { "linked symbol" } else { "native library" };
             cx.diags.push(
-                Diagnostic::new("E0301", format!("native library `{}` requires the `ffi` permission", n.lib), n.span.start, n.span.len)
-                    .help(format!("add `ffi: [\"{}\"]` under `permissions:` in the frontmatter", n.lib)),
+                Diagnostic::new("E0301", format!("{what} `{key}` requires the `ffi` permission"), n.span.start, n.span.len)
+                    .help(format!("add `ffi: [\"{key}\"]` under `permissions:` in the frontmatter")),
             );
         }
         cx.define(n.name, Sig { params: n.params.clone(), ret: n.ret }, n.span);
