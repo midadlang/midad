@@ -92,18 +92,55 @@ reader when someone needs it.
   on which tzdata version the machine happens to have, and one separate test
   reads the host database when it is present.
 
+## The two zone builtins
+
+`time.zone(ms, name)` renders an instant in a named zone, at the offset that
+zone has at that instant:
+
+```
+time.zone(1767225600123, "Africa/Cairo")        2026-01-01T02:00:00.123+02:00
+time.zone(1782864000000, "Africa/Cairo")        2026-07-01T03:00:00.000+03:00
+time.zone(1767225600123, "Australia/Lord_Howe") 2026-01-01T11:00:00.123+11:00
+```
+
+`time.parse_zone(text, name)` reads a local time in a named zone and answers an
+option of milliseconds. The text must not carry an offset of its own: a local
+time and the zone it is local to are the two halves of one answer, and a third
+would contradict them.
+
+A name the database does not have, and a machine with no database at all, are
+both refused at run time with a message that names the zone. Nothing falls back
+to UTC.
+
+## The reader
+
+`crates/midad-core/src/tzif.rs` parses the files itself: the transition table,
+the type table, and the rule in the footer that governs dates past the last
+stored transition, which is what makes a date in 2060 come out right. It is
+about 400 lines, no dependency, and it reads eight-byte transitions so the
+answer does not stop in 2038.
+
+The name is validated before it is joined to the directory: letters, digits,
+`_`, `-` and `+` inside components, separated by `/`, with no empty component,
+no `.`, no `..` and no leading `/`. A test asserts that `../../etc/passwd` is
+refused and never resolves to a file.
+
+Tests pin five files in `crates/midad-core/tests/fixtures/tzif/`, from tzdata
+2025b, so a run never depends on which version the machine has: Cairo (a zone
+that moved back to summer time in 2023), Lord Howe (a half-hour of daylight
+saving), London, New York and Kolkata. One more test reads the host database
+when it is present and skips when it is not, so a machine without tzdata tests
+the refusal rather than failing.
+
 ## What carries zones today
 
-Nothing yet. The interpreter is the only backend that answers `time.*` at all;
-a Cranelift build and the C backend both refuse the family by name, as
-`docs/BUILTIN-SUPPORT.md` records. Zone support lands in the interpreter first,
-and native parity is the second half: the C runtime and `midad-rt` would read
-the same TZif files, which is why the carrier was decided before the code.
+The interpreter. A Cranelift build and the C backend both refuse `time.*` by
+name, as `docs/BUILTIN-SUPPORT.md` records, and native parity is the second
+half: the C runtime and `midad-rt` would read the same TZif files.
 
 ## What is not here
 
-- A zone name. `time.iso(t, "Africa/Cairo")` is refused today, with the reason.
-- The embedded database. It waits for a program that must be self-contained.
+- The embedded database. It waits for a program that must be one binary with no
+  system database; it reuses the same reader.
 - Formatting patterns, month names, and `time.diff`. Two times are two numbers:
-  subtract them for milliseconds, and `time.iso` and `time.date` are the two
-  renderings there are.
+  subtract them for milliseconds.

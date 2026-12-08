@@ -2,6 +2,7 @@
 //! Phases 1-2 only: no execution engine exists yet.
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
+pub mod tzif;
 pub mod ast;
 pub mod check;
 /// The database builtins, when this build has SQLite to bind.

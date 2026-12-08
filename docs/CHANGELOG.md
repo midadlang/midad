@@ -64,6 +64,17 @@ what changed and what to do about it.
   refuse `time.*` by name. The carrier decision for real zones is in
   docs/TIME.md.
 
+- `time.zone(ms, name)` renders an instant in a named zone and
+  `time.parse_zone(text, name)` reads a local time in one, both from the
+  machine's IANA time zone database (the TZif files under
+  `/usr/share/zoneinfo`, or `TZDIR`), parsed in `midad-core` with no new
+  dependency and no bundled data. A local time that does not exist because the
+  clocks went forward is `None`; one that happens twice resolves to the earlier
+  instant. A name the database does not have is a runtime error that names the
+  zone, and a machine with no database refuses every zone the same way rather
+  than falling back to UTC. The interpreter answers both; the native backends
+  still refuse `time.*` by name. See docs/TIME.md.
+
 ## 0.1.1 - 2026-12-04
 
 ### Breaking changes (read before upgrading from 0.1.0)

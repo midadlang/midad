@@ -42,7 +42,7 @@ pub const BUILTIN_NAMES: &[&str] = &[
     "type_of", "chars", "join", "upper", "lower", "replace", "substr", "sort", "starts_with", "ends_with", "lines", "url_encode", "url_decode", "at_or", "sort_by", "db.open",
     "db.close", "db.query", "db.exec", "db.begin", "db.commit", "db.rollback", "crypto.sha256",
     "crypto.hmac_sha256", "crypto.pbkdf2_sha256", "hex.encode", "hex.decode", "random.hex", "time.now", "time.iso",
-    "time.date", "time.parse", "time.add_days", "fs.read", "fs.write", "env.get",
+    "time.date", "time.parse", "time.add_days", "time.zone", "time.parse_zone", "fs.read", "fs.write", "env.get",
 ];
 
 /// One builtin that changes a collection its caller already holds.
@@ -211,6 +211,11 @@ pub fn builtin(name: &str) -> Option<(Vec<&'static [Type]>, Type)> {
         "time.date" => (vec![&[Int], &[Str]], Str),
         "time.parse" => (vec![&[Str]], Opt),
         "time.add_days" => (vec![&[Int], &[Int]], Int),
+        // A zone name, resolved against the machine's database at run time:
+        // the checker cannot know which zones a machine has, so a name that is
+        // not there is a runtime refusal that names it.
+        "time.zone" => (vec![&[Int], &[Str]], Str),
+        "time.parse_zone" => (vec![&[Str], &[Str]], Opt),
         "fs.read" => (vec![&[Str]], Str),
         "fs.write" => (vec![&[Str], &[Str]], Res),
         "env.get" => (vec![&[Str]], Str),

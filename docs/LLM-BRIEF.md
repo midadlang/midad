@@ -254,6 +254,8 @@ is used as a number or a string.
 - `time.date(x: number, offset?: string) -> string` The date part, `YYYY-MM-DD`, in UTC or in that offset.
 - `time.parse(x: string) -> option` A timestamp string as an option of milliseconds.
 - `time.add_days(x: number, y: number) -> number` A time in milliseconds moved by a number of days.
+- `time.zone(x: number, zone: string) -> string` An ISO-8601 timestamp in a named zone, at the offset that zone has at that instant. The rules come from the machine's tz database; a name it does not have is a runtime error that names the zone.
+- `time.parse_zone(x: string, zone: string) -> option` A local time read in a named zone, as an option of milliseconds. `None` when that local time does not exist because the clocks went forward; a local time that happens twice resolves to the earlier instant.
 - `fs.read(x: string) -> string` Reads a file as text and fails with a runtime error when it cannot. Needs `fs_read`.
 - `fs.write(x: string, y: string) -> result` Writes text to a file and answers `Ok(bytes written)` or `Err(the OS message)`. Needs `fs_write`.
 - `env.get(x: string) -> string` An environment variable as a string. Needs `env`.

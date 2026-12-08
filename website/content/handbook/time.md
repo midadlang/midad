@@ -54,10 +54,32 @@ the UTC one. Zero prints `Z`, so a program that passes `"UTC"` and one that
 passes nothing get the same string. An offset further than 14 hours from UTC is
 refused, because no place is.
 
-It is an offset and not a zone on purpose. A zone is a rule set with a history
-and two changes a year, and this build bundles no database of them, so
-`time.iso(t, "Africa/Cairo")` is a runtime error that echoes the name you
-passed rather than quietly using UTC.
+It is an offset and not a zone: `time.iso` does exactly what you tell it. When
+you want the rules for a place, name the place instead.
+
+## A named zone
+
+```
+print(time.zone(t, "Africa/Cairo"));       2026-01-01T02:00:00.000+02:00
+print(time.zone(1782864000000, "Africa/Cairo"));  2026-07-01T03:00:00.000+03:00
+print(time.zone(t, "Australia/Lord_Howe")); 2026-01-01T11:00:00.000+11:00
+```
+
+`time.zone` reads the machine's time zone database (the IANA files under
+`/usr/share/zoneinfo`, or `TZDIR` when it is set) and applies the offset that
+zone has at that instant, so Cairo is `+02:00` in January and `+03:00` in July
+without you knowing which. Lord Howe Island is the half-hour case: `+10:30` in
+winter, `+11:00` in summer.
+
+`time.parse_zone(text, zone)` goes the other way: a local time with no offset
+of its own, read in a named zone, as an option. Two cases need a rule, and both
+have one. A local time that does not exist, because the clocks went forward, is
+`None`. A local time that happens twice, because they went back, is the earlier
+instant.
+
+A name the database does not have is a runtime error that names the zone, not a
+silent fall back to UTC. A machine with no database at all refuses every zone
+the same way, which is why the offset argument above exists: it needs no data.
 
 The two examples here print lengths rather than the values, because the clock
 moves and a documentation page should not.
