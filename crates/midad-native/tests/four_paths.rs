@@ -692,3 +692,23 @@ fn json_stringify_of_an_option_or_a_result_agrees_on_every_path() {
         "let a = Some(3);\nprint(json.stringify(a));\nlet b: option = None;\nprint(json.stringify(b));\nlet c = Some(\"x\");\nprint(json.stringify(c));\nlet d = Some(1.5);\nprint(json.stringify(d));\nlet e = Ok(1);\nprint(json.stringify(e));\nlet f = Err(\"bad\");\nprint(json.stringify(f));",
     );
 }
+
+#[test]
+fn interpolation_of_a_hole_agrees_on_every_path() {
+    // `{x}` is a concatenation and `str(x)` after parsing, so every path that
+    // already adds strings gets it: there is nothing new to lower.
+    agree(
+        "interpolation-hole",
+        "let x = 7;\nprint(\"value {x} end\");\nprint(\"{{x}}\");\nlet doc = \"{{\\\"port\\\": 8080}}\";\nprint(doc);",
+    );
+}
+
+#[test]
+fn interpolation_with_a_decimal_count_is_refused_by_name_where_unsupported() {
+    // `float.fixed` is the one builtin behind format control. A path that does
+    // not have it must say so by name rather than print a different number.
+    agree_where_supported(
+        "interpolation-fixed",
+        "let p = 12.345;\nprint(\"price {p:.2f} end\");",
+    );
+}
