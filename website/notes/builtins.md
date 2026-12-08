@@ -66,8 +66,8 @@
 - `hex.decode` Hex as a string, or `None` when it is not valid hex.
 - `random.hex` Random bytes as hex: the argument is how many bytes.
 - `time.now` The current time in milliseconds since the epoch.
-- `time.iso` An ISO-8601 timestamp with milliseconds, in UTC.
-- `time.date` The date part, `YYYY-MM-DD`.
+- `time.iso` An ISO-8601 timestamp with milliseconds, in UTC or in a fixed offset you name.
+- `time.date` The date part, `YYYY-MM-DD`, in UTC or in that offset.
 - `time.parse` A timestamp string as an option of milliseconds.
 - `time.add_days` A time in milliseconds moved by a number of days.
 - `fs.read` Reads a file as text and fails with a runtime error when it cannot. Needs `fs_read`.

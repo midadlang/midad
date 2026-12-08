@@ -86,6 +86,21 @@ const STALE: &[(&str, &str, &str)] = &[
     ),
     (
         "docs/READINESS.md",
+        "UTC only, no local time zones",
+        "time.iso and time.date take a fixed offset such as \"+02:00\"; a zone name is still refused because no database is bundled",
+    ),
+    (
+        "website/content/handbook/time.md",
+        "No timezone conversion",
+        "time.iso and time.date take a fixed offset, so a page does not do the arithmetic itself",
+    ),
+    (
+        "docs/LLM-BRIEF.md",
+        "`time.iso(x: number) -> string`",
+        "time.iso takes an optional offset: time.iso(x: number, offset?: string)",
+    ),
+    (
+        "docs/READINESS.md",
         "the C backend refuses those builtins by name",
         "db.* works on the C path, with a differential test",
     ),

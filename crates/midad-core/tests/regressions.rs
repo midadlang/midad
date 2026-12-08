@@ -57,6 +57,12 @@ macro_rules! refused {
     };
 }
 
+refused! {
+    // The offset is optional, so one argument is a call and three are not.
+    time_iso_with_three_arguments:
+        "---\nmdx: \"0.1\"\nmodule: t\n---\n```exec\nprint(time.iso(0, \"+02:00\", \"x\"));\n```\n" => "E0243";
+}
+
 prints! {
     // #36: a string literal inside a hole in an attribute made the value scan
     // stop at the literal's own quote, and the template was refused as an
@@ -83,6 +89,14 @@ prints! {
 
     time_date_of_the_epoch:
         "```exec\nprint(time.date(0));\n```\n" => "1970-01-01\n";
+
+    // The two renderings take an optional fixed offset, so a page can show a
+    // local time without doing the arithmetic itself.
+    time_iso_with_an_offset:
+        "```exec\nprint(time.iso(0, \"+02:00\"));\n```\n" => "1970-01-01T02:00:00.000+02:00\n";
+
+    time_date_with_an_offset_crosses_the_day:
+        "```exec\nprint(time.date(0, \"-05:00\"));\n```\n" => "1969-12-31\n";
 
     // friction-log 1: time.parse returns an option and never aborts.
     time_parse_of_garbage_is_none:

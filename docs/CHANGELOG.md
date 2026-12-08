@@ -53,6 +53,17 @@ what changed and what to do about it.
   each backend answers.
 - A project can build C and C++ sources and link them into the program. `[native]` in `midad.toml` lists `sources`, `include`, `libs`, `cflags`, `cxxflags` and `ldflags`: the `.c` files are compiled with `cc`, the `.cc`/`.cpp`/`.cxx`/`.c++` files with `c++`, and the objects are linked into the executable a native build produces, so an `extern "C" fn` declaration resolves. `midad run` builds the same objects into a shared object and loads it, so the interpreted path finds the project's own symbol too. A C++ definition has to be `extern "C"`; one that is not fails at link naming the file and line that defines it, and a declared symbol nothing defines names the `.md` file that declared it. A machine with no compiler is told which package to install. What to do: nothing for a project with no `[native]` section, which builds exactly as before. [What changed](https://midad.dev/changelog/ffi-builds-c-and-cpp/)
 
+- `time.iso(ms, offset)` and `time.date(ms, offset)` take an optional fixed
+  offset, written `"+02:00"`, `"-05:00"` or `"Z"` (and `"UTC"` for zero), so a
+  page can render a local time without doing the arithmetic itself. Zero still
+  prints `Z`, so every existing call answers the same string it did before.
+  Anything else is refused at runtime with the text that was passed: a zone name
+  such as `"Africa/Cairo"` needs rules this build does not carry, and a guessed
+  offset is wrong for half the year. An offset beyond 14 hours is refused too,
+  because no place is. Nothing changes on the native backends, which still
+  refuse `time.*` by name. The carrier decision for real zones is in
+  docs/TIME.md.
+
 ## 0.1.1 - 2026-12-04
 
 ### Breaking changes (read before upgrading from 0.1.0)
