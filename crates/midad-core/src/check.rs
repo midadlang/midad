@@ -36,7 +36,7 @@ const ALL: &[Type] = &[Int, Float, Str, Bool, List, Map, Opt, Res, Any];
 /// silently omits `fs.read` teaches a model that `fs.read` is not a function.
 pub const BUILTIN_NAMES: &[&str] = &[
     "len", "read_file", "write_file", "upload", "http_get", "http_post", "json_get", "html", "str", "int", "int.parse", "float.parse",
-    "int_or", "float_or", "float", "print", "push", "at", "idiv", "set_at", "remove_at", "get", "has", "put",
+    "int_or", "float_or", "float", "float.fixed", "print", "push", "at", "idiv", "set_at", "remove_at", "get", "has", "put",
     "del", "keys", "Some", "Ok", "Err", "is_some", "is_none", "unwrap_or", "is_ok", "is_err", "json.parse",
     "json.at", "json.stringify", "respond", "respond_html", "eval_source", "split", "trim", "contains", "is_null",
     "type_of", "chars", "join", "upper", "lower", "replace", "substr", "sort", "starts_with", "db.open",
@@ -81,6 +81,7 @@ pub fn builtin(name: &str) -> Option<(Vec<&'static [Type]>, Type)> {
         "int_or" => (vec![&[Str], &[Int]], Int),
         "float_or" => (vec![&[Str], &[Float, Int]], Float),
         "float" => (vec![&[Int, Float, Str]], Float),
+        "float.fixed" => (vec![&[Int, Float], &[Int]], Str),
         "print" => (vec![ALL], Void),
         "push" => (vec![&[List], ALL], Void),
         "at" => (vec![&[List], &[Int]], Any),

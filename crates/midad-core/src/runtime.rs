@@ -1599,6 +1599,32 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 need(1)?;
                 Ok(Value::Str(a[0].display()))
             }
+            // `float.fixed(x, 2)` is the only format control in the language: a
+            // fixed number of decimals, which is what money and percentages
+            // need. It answers a string, so it is a value like any other.
+            "float.fixed" => {
+                need(2)?;
+                let digits = match &a[1] {
+                    Value::Int(i) if (0..=20).contains(i) => *i as usize,
+                    _ => {
+                        return rt(
+                            span,
+                            "float.fixed needs a whole number of decimals, from 0 to 20".to_string(),
+                        )
+                    }
+                };
+                let v = match &a[0] {
+                    Value::Int(i) => *i as f64,
+                    Value::Float(f) => *f,
+                    other => {
+                        return rt(
+                            span,
+                            format!("float.fixed needs a number, got {}", other.type_name()),
+                        )
+                    }
+                };
+                Ok(Value::Str(format!("{:.*}", digits, v)))
+            }
             "Some" => {
                 need(1)?;
                 Ok(Value::Option(Some(Box::new(a[0].clone()))))

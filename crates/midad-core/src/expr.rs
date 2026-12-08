@@ -7,8 +7,19 @@ enum Tok<'a> {
     Int(i64),
     Float(f64),
     Str(String),
+    /// A string with at least one hole in it: `"a {x} b"`. The parts are
+    /// kept apart so the parser can turn them into a concatenation.
+    Interp(Vec<TokPart<'a>>),
     Ident(&'a str),
     Op(&'a str),
+}
+
+/// One piece of an interpolated string: literal text, or a name with an
+/// optional decimal count from a `.Nf` format spec.
+#[derive(Debug, Clone, PartialEq)]
+enum TokPart<'a> {
+    Lit(String),
+    Hole(&'a str, Option<usize>),
 }
 
 struct Lexed<'a> {
@@ -73,6 +84,7 @@ fn lex<'a>(text: &'a str, base: usize) -> Result<Vec<Lexed<'a>>, Diagnostic> {
             let s = i;
             i += 1;
             let mut v = String::new();
+            let mut parts: Vec<TokPart<'a>> = Vec::new();
             let mut closed = false;
             while i < b.len() {
                 match b[i] {
@@ -91,6 +103,95 @@ fn lex<'a>(text: &'a str, base: usize) -> Result<Vec<Lexed<'a>>, Diagnostic> {
                         });
                         i += 2;
                     }
+                    b'{' if i + 1 < b.len() && b[i + 1] == b'{' => {
+                        v.push('{');
+                        i += 2;
+                    }
+                    b'}' if i + 1 < b.len() && b[i + 1] == b'}' => {
+                        v.push('}');
+                        i += 2;
+                    }
+                    b'{' => {
+                        // `{name}` or `{name:.2f}`: a hole. The name is sliced
+                        // from the source, so it is a `&'a str` like an
+                        // identifier and the parser can build an `Ident` node.
+                        let open = i;
+                        i += 1;
+                        let name_start = i;
+                        while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
+                            i += 1;
+                        }
+                        let name = &text[name_start..i];
+                        let starts_ok = name
+                            .as_bytes()
+                            .first()
+                            .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_');
+                        if !starts_ok {
+                            return Err(bad_help(
+                                base + open,
+                                1,
+                                "a `{` in a string opens a value, as `{name}`",
+                                "write `{{` for a literal brace, or `{name}` for a value",
+                            ));
+                        }
+                        let mut digits = None;
+                        if i < b.len() && b[i] == b':' {
+                            i += 1;
+                            let spec_start = i;
+                            if i < b.len() && b[i] == b'.' {
+                                i += 1;
+                                let d_start = i;
+                                while i < b.len() && b[i].is_ascii_digit() {
+                                    i += 1;
+                                }
+                                let d = &text[d_start..i];
+                                let ends_ok = i < b.len() && b[i] == b'f';
+                                if !d.is_empty() && ends_ok {
+                                    i += 1;
+                                    match d.parse::<usize>() {
+                                        Ok(n) if n <= 20 => digits = Some(n),
+                                        _ => {
+                                            return Err(bad(
+                                                base + d_start,
+                                                d.len(),
+                                                "a format spec allows at most 20 decimals",
+                                            ))
+                                        }
+                                    }
+                                }
+                            }
+                            if digits.is_none() {
+                                return Err(bad_help(
+                                    base + open,
+                                    i - open,
+                                    "only a decimal count is a format spec",
+                                    "write `{price:.2f}`, or `{price}` with no format",
+                                ));
+                            }
+                            let _ = spec_start;
+                        }
+                        if !(i < b.len() && b[i] == b'}') {
+                            return Err(bad_help(
+                                base + open,
+                                i - open,
+                                "a `{` in a string opens a value that has to close",
+                                "close the hole with `}`, as in `{name}`",
+                            ));
+                        }
+                        i += 1;
+                        if !v.is_empty() {
+                            parts.push(TokPart::Lit(std::mem::take(&mut v)));
+                        }
+                        parts.push(TokPart::Hole(name, digits));
+                    }
+                    b'}' => {
+                        return Err(bad_help(
+                            base + i,
+                            1,
+                            "a `}` in a string closes nothing here",
+                            "write `}}` for a literal brace",
+                        ));
+                    }
                     _ => {
                         // push the full UTF-8 char
                         let ch_len = text[i..].chars().next().map(char::len_utf8).unwrap_or(1);
@@ -102,7 +203,15 @@ fn lex<'a>(text: &'a str, base: usize) -> Result<Vec<Lexed<'a>>, Diagnostic> {
             if !closed {
                 return Err(bad(base + s, i - s, "unterminated string literal"));
             }
-            out.push(Lexed { tok: Tok::Str(v), start: base + s, len: i - s });
+            let tok = if parts.is_empty() {
+                Tok::Str(v)
+            } else {
+                if !v.is_empty() {
+                    parts.push(TokPart::Lit(v));
+                }
+                Tok::Interp(parts)
+            };
+            out.push(Lexed { tok, start: base + s, len: i - s });
         } else {
             let two = text.get(i..i + 2).unwrap_or("");
             // Constructs a TypeScript developer writes without thinking. Naming
@@ -376,6 +485,44 @@ impl<'a> P<'a> {
         Ok(e)
     }
 
+    /// `"a {x} b"` becomes `"a " + str(x) + " b"`, and `"{p:.2f}"` becomes
+    /// `float.fixed(p, 2)`. Adding strings and printing a value already work on
+    /// every path, so interpolation needs no new node to lower; a type that
+    /// `str` refuses is refused here by the same rule that refuses it there.
+    fn interp(&self, parts: Vec<TokPart<'a>>, span: Span) -> Expr<'a> {
+        let mut acc: Option<Expr<'a>> = None;
+        for p in parts {
+            let e = match p {
+                TokPart::Lit(s) => Expr { kind: ExprKind::Str(s), span },
+                TokPart::Hole(name, None) => Expr {
+                    kind: ExprKind::Call("str", vec![Expr { kind: ExprKind::Ident(name), span }]),
+                    span,
+                },
+                TokPart::Hole(name, Some(n)) => Expr {
+                    kind: ExprKind::Call(
+                        "float.fixed",
+                        vec![
+                            Expr { kind: ExprKind::Ident(name), span },
+                            Expr { kind: ExprKind::Int(n as i64), span },
+                        ],
+                    ),
+                    span,
+                },
+            };
+            acc = Some(match acc {
+                None => e,
+                Some(a) => Expr {
+                    kind: ExprKind::Binary(BinOp::Add, Box::new(a), Box::new(e)),
+                    span,
+                },
+            });
+        }
+        match acc {
+            Some(e) => e,
+            None => Expr { kind: ExprKind::Str(String::new()), span },
+        }
+    }
+
     fn primary(&mut self) -> Result<Expr<'a>, Diagnostic> {
         let (st, ln) = self.here();
         let span = Span { start: st, len: ln };
@@ -388,6 +535,7 @@ impl<'a> P<'a> {
             Tok::Int(v) => Ok(Expr { kind: ExprKind::Int(v), span }),
             Tok::Float(v) => Ok(Expr { kind: ExprKind::Float(v), span }),
             Tok::Str(v) => Ok(Expr { kind: ExprKind::Str(v), span }),
+            Tok::Interp(parts) => Ok(self.interp(parts, span)),
             Tok::Ident("true") => Ok(Expr { kind: ExprKind::Bool(true), span }),
             Tok::Ident("false") => Ok(Expr { kind: ExprKind::Bool(false), span }),
             // `null` is a deprecated alias for `None`, kept so older programs
