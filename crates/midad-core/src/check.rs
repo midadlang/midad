@@ -450,6 +450,12 @@ fn compat(want: Type, got: Type) -> bool {
     want == got || want == Any || got == Any
 }
 
+/// The types an `extern "C"` signature can carry: a 64-bit integer, a double,
+/// and a boolean as an int 0/1. Anything else has no conversion yet.
+fn crosses(t: Type) -> bool {
+    matches!(t, Type::Int | Type::Float | Type::Bool)
+}
+
 /// A name without its module prefix: `store__add` reads as `add` in a message
 /// about the name itself, because the module is not what is being criticized.
 fn unmodule(n: &str) -> &str {
@@ -480,6 +486,37 @@ pub fn check<'a>(prog: &Program<'a>) -> Vec<Diagnostic> {
                 Diagnostic::new("E0301", format!("{what} `{key}` requires the `ffi` permission"), n.span.start, n.span.len)
                     .help(format!("add `ffi: [\"{key}\"]` under `permissions:` in the frontmatter")),
             );
+        }
+        // What crosses: a 64-bit number, a double, and a boolean as an int 0/1.
+        // A string has no conversion yet (a midad string is a reference-counted
+        // object, not a `char *`), and a list or map has no C shape at all, so a
+        // signature naming one is refused here rather than passed as a pointer
+        // that would be wrong.
+        if n.lib.is_empty() {
+            for (i, t) in n.params.iter().enumerate() {
+                if !crosses(*t) {
+                    cx.diags.push(
+                        Diagnostic::new(
+                            "E0306",
+                            format!("argument {} of `{}` is a `{}`, and a `{}` cannot cross into C", i + 1, n.name, t.name(), t.name()),
+                            n.span.start,
+                            n.span.len,
+                        )
+                        .help("an `extern \"C\"` signature takes `number`, `float` and `boolean`: a string has no C conversion yet"),
+                    );
+                }
+            }
+            if n.ret != Type::Void && !crosses(n.ret) {
+                cx.diags.push(
+                    Diagnostic::new(
+                        "E0306",
+                        format!("`{}` returns a `{}`, and a `{}` cannot cross back from C", n.name, n.ret.name(), n.ret.name()),
+                        n.span.start,
+                        n.span.len,
+                    )
+                    .help("an `extern \"C\"` signature takes `number`, `float` and `boolean`: a string has no C conversion yet"),
+                );
+            }
         }
         cx.define(n.name, Sig { params: n.params.clone(), ret: n.ret }, n.span);
     }

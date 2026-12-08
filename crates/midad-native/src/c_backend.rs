@@ -120,6 +120,17 @@ fn ty_of_ast(t: midad_core::ast::Type) -> Option<Cty> {
     }
 }
 
+/// The C type an `extern "C"` signature uses. A `boolean` crosses as an `int`
+/// holding 0 or 1, which is what the build side guarantees.
+fn extern_cty(t: midad_core::ast::Type) -> &'static str {
+    match t {
+        midad_core::ast::Type::Int => "long",
+        midad_core::ast::Type::Float => "double",
+        midad_core::ast::Type::Bool => "int",
+        _ => "void",
+    }
+}
+
 struct Emitter<'a> {
     out: String,
     /// Emit checked integer arithmetic (`MIDAD_C_CHECKS=1`). Measured, not free.
@@ -145,6 +156,9 @@ struct Emitter<'a> {
     /// the interpreter returns when no model is configured. An intent with no
     /// fallback is refused by name instead of guessing.
     intents: &'a [midad_core::ast::AiIntent<'a>],
+    /// `extern "C"` declarations: symbols the build links in. A call is the C
+    /// name itself, so the file needs a prototype for it and nothing else.
+    natives: &'a [midad_core::ast::NativeBridge<'a>],
     /// The program's `html:NAME` templates. `html("NAME")` compiles one to a
     /// flat plan (crate::html::plan) and emits a concat chain over its escaped
     /// literal text and escaped hole values.
