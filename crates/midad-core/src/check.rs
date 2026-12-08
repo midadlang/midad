@@ -1206,6 +1206,19 @@ impl<'p, 'a> Ctx<'p, 'a> {
             ("get", Some(Some(MapOf(_, v)))) => (**v).clone(),
             _ => ret,
         };
+        // A typed collection only takes values of its element type, so
+        // `push(xs, "a")` on a `list<number>` fails at the argument rather than
+        // surprising whatever reads it back as a number.
+        if matches!(name, "push" | "set_at") {
+            let val_at = if name == "push" { 1 } else { 2 };
+            if let (Some(Some(ListOf(elem))), Some(Some(t))) = (arg_types.first(), arg_types.get(val_at)) {
+                if !compat((**elem).clone(), t.clone()) {
+                    if let Some(a) = args.get(val_at) {
+                        self.mismatch((**elem).clone(), t.clone(), a);
+                    }
+                }
+            }
+        }
         if mutates_only(name) && !stmt_pos {
             // push/set_at/sort change the list in place and answer nothing.
             self.diags.push(
