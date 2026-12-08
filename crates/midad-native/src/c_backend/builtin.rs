@@ -21,6 +21,7 @@ impl<'a> Emitter<'a> {
             ("idiv", 2) => Cty::Int,
             ("float_or", 2) => Cty::Float,
             ("float", 1) => Cty::Float,
+            ("float.fixed", 2) => Cty::Str,
             ("html", 1) | ("html", 2) => Cty::Str,
             ("split", 2) => Cty::List,
             ("join", 2) => Cty::Str,
@@ -121,6 +122,19 @@ impl<'a> Emitter<'a> {
                     Cty::Int | Cty::Bool => format!("((double)({v}))"),
                     _ => format!("mx_as_double({v})"),
                 }
+            }
+            // float.fixed(x, n): the same text the interpreter writes, from the
+            // same rounding, so a formatted price agrees on every path.
+            "float.fixed" => {
+                let t = self.ty(&args[0])?;
+                let v = self.expr(&args[0])?;
+                let d = self.expr(&args[1])?;
+                let dv = match t {
+                    Cty::Float => v,
+                    Cty::Int | Cty::Bool => format!("((double)({v}))"),
+                    _ => return Err(refuse("float.fixed() needs a number")),
+                };
+                format!("mx_of_fixed({dv}, {d})")
             }
             // html("NAME"): render an `html:NAME` template as one concat chain
             // over its escaped literal text and escaped hole values. The plan

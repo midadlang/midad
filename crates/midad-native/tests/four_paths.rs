@@ -704,11 +704,12 @@ fn interpolation_of_a_hole_agrees_on_every_path() {
 }
 
 #[test]
-fn interpolation_with_a_decimal_count_is_refused_by_name_where_unsupported() {
-    // `float.fixed` is the one builtin behind format control. A path that does
-    // not have it must say so by name rather than print a different number.
-    agree_where_supported(
+fn interpolation_with_a_decimal_count_agrees_on_every_path() {
+    // `float.fixed` is the one builtin behind format control. Every path now
+    // prints the same string: the interpreter and the C backend round the same
+    // way, and the Cranelift path calls the Rust formatting code itself.
+    agree(
         "interpolation-fixed",
-        "let p = 12.345;\nprint(\"price {p:.2f} end\");",
+        "let p = 12.345;\nprint(\"price {p:.2f} end\");\nlet n = 7;\nprint(\"count {n:.2f}\");\nlet neg = -2.005;\nprint(\"neg {neg:.2f}\");\nlet whole = 3.0;\nprint(\"whole {whole:.0f}\");",
     );
 }

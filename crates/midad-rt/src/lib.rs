@@ -581,6 +581,16 @@ pub extern "C" fn midad_rt_float_to_str(v: f64) -> i64 {
     alloc_block(format!("{v}").as_bytes())
 }
 
+/// `float.fixed(x, n)`: exactly `n` decimals, the one format control in the
+/// language. The interpreter writes it with `format!("{:.*}", n, v)`, so this
+/// is the same call and the same rounding, which is what keeps the two paths
+/// printing one string instead of two nearly identical ones.
+#[no_mangle]
+pub extern "C" fn midad_rt_float_fixed(v: f64, digits: i64) -> i64 {
+    let d = digits.clamp(0, 20) as usize;
+    alloc_block(format!("{:.*}", d, v).as_bytes())
+}
+
 /// A command's `args`: the words after the command name, one string each. The
 /// generated C main passes its own `argc`/`argv` here, so a native command sees
 /// exactly what `midad run file.md <command> ...` sees.

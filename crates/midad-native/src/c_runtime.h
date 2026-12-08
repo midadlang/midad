@@ -1100,6 +1100,23 @@ static MxStr *mx_of_double(double v) {
   return mx_str_new(buf, n);
 }
 
+/* `float.fixed(x, n)`: exactly n decimals, the one format control in the
+   language. `%.*f` rounds the way Rust's `{:.*}` does, ties included, and the
+   two special values are spelled the way the interpreter spells them, so the
+   interpreter and this backend print one string rather than two. */
+static MxStr *mx_of_fixed(double v, long digits) {
+  char buf[400];
+  int n;
+  if (v != v) return mx_str_new("NaN", 3);
+  if (v - v != 0) return v > 0 ? mx_str_new("inf", 3) : mx_str_new("-inf", 4);
+  if (digits < 0) digits = 0;
+  if (digits > 20) digits = 20;
+  n = snprintf(buf, sizeof buf, "%.*f", (int)digits, v);
+  if (n < 0) return mx_str_new("", 0);
+  if ((size_t)n >= sizeof buf) n = (int)(sizeof buf) - 1;
+  return mx_str_new(buf, n);
+}
+
 /* Byte order, shorter first on a shared prefix: what the interpreter does. */
 static int mx_strcmp(MxStr *a, MxStr *b) {
   long n = a->len < b->len ? a->len : b->len;

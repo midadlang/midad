@@ -1114,6 +1114,7 @@ struct Helpers {
     str_cmp: FuncId,
     int_to_str: FuncId,
     float_to_str: FuncId,
+    float_fixed: FuncId,
     buf_new: FuncId,
     buf_put: FuncId,
     buf_put_escaped: FuncId,
@@ -1828,6 +1829,7 @@ pub fn compile(program: &Program<'_>) -> Result<Jit, NativeError> {
     jb.symbol("midad_rt_str_cmp", midad_rt::midad_rt_str_cmp as *const u8);
     jb.symbol("midad_rt_int_to_str", midad_rt::midad_rt_int_to_str as *const u8);
     jb.symbol("midad_rt_float_to_str", midad_rt::midad_rt_float_to_str as *const u8);
+    jb.symbol("midad_rt_float_fixed", midad_rt::midad_rt_float_fixed as *const u8);
     jb.symbol("midad_rt_json_float", midad_rt::midad_rt_json_float as *const u8);
     jb.symbol("midad_rt_json_string", midad_rt::midad_rt_json_string as *const u8);
     jb.symbol("midad_rt_json_list_int", midad_rt::midad_rt_json_list_int as *const u8);
@@ -2289,6 +2291,15 @@ fn compile_into<M: Module>(
         let float_to_str = module
             .declare_function("midad_rt_float_to_str", Linkage::Import, &f64_one)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
+        // float.fixed(double, decimals) -> string: one double and one count in,
+        // one string block out.
+        let mut dbl_i64 = Signature::new(CallConv::SystemV);
+        dbl_i64.params.push(AbiParam::new(types::F64));
+        dbl_i64.params.push(AbiParam::new(types::I64));
+        dbl_i64.returns.push(AbiParam::new(types::I64));
+        let float_fixed = module
+            .declare_function("midad_rt_float_fixed", Linkage::Import, &dbl_i64)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
         let buf_new = module
             .declare_function("midad_rt_buf_new", Linkage::Import, &one)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
@@ -2367,7 +2378,7 @@ fn compile_into<M: Module>(
         let res_decref = module
             .declare_function("midad_rt_res_decref", Linkage::Import, &void_one)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
-        Helpers { concat, strlen, streq, str_cmp, int_to_str, float_to_str, buf_new, buf_put, buf_put_escaped, buf_done, bool_to_str, json_float, json_string, json_list_int, json_list_float, json_list_str, json_map_s, json_map_str, json_opt_str, json_opt_int, json_opt_float, json_opt_bool, json_res_str, json_res_int, json_res_float, json_res_bool, incref, decref, empty, read_file, write_file, http_get, http_post, json_get, div_zero, depth_enter, depth_leave, overflow, opt_none, opt_is_some, opt_unwrap_or, box_i64, box_value, opt_unwrap_or_i64, list_new, list_push, list_set, list_len, list_at, split, join, starts_with, contains, trim, upper, lower, replace, substr, chars, sha256_hex, hmac_sha256_hex, str_list_decref, map_keys, map_new, map_put, map_del, map_get, map_get_opt, map_has, map_len, map_decref, map_decref_str, res_ok_i64, res_ok_str, res_err, res_err_scalar, res_err_list, res_err_map, res_err_opt, res_is_err, res_payload, res_unwrap_or_i64, res_unwrap_or_str, res_decref, print_i64, print_f64, print_bool, print_str, print_list, print_f64_list, print_map, parse_int, float_to_int }
+        Helpers { concat, strlen, streq, str_cmp, int_to_str, float_to_str, buf_new, buf_put, buf_put_escaped, buf_done, bool_to_str, json_float, json_string, json_list_int, json_list_float, json_list_str, json_map_s, json_map_str, json_opt_str, json_opt_int, json_opt_float, json_opt_bool, json_res_str, json_res_int, json_res_float, json_res_bool, incref, decref, empty, read_file, write_file, http_get, http_post, json_get, div_zero, depth_enter, depth_leave, overflow, opt_none, opt_is_some, opt_unwrap_or, box_i64, box_value, opt_unwrap_or_i64, list_new, list_push, list_set, list_len, list_at, split, join, starts_with, contains, trim, upper, lower, replace, substr, chars, sha256_hex, hmac_sha256_hex, str_list_decref, map_keys, map_new, map_put, map_del, map_get, map_get_opt, map_has, map_len, map_decref, map_decref_str, res_ok_i64, res_ok_str, res_err, res_err_scalar, res_err_list, res_err_map, res_err_opt, res_is_err, res_payload, res_unwrap_or_i64, res_unwrap_or_str, res_decref, print_i64, print_f64, print_bool, print_str, print_list, print_f64_list, print_map, parse_int, float_to_int, float_fixed }
     };
 
     let (rets, mut param_map, err_map, param_err_map) = resolve_all(program);
@@ -5402,6 +5413,32 @@ fn build_expr<'s, M: Module>(
                     }
                 }
                 _ => return Err(NativeError::Unsupported("int() takes a number or a string in native subset".into())),
+            }
+        }
+        ExprKind::Call("float.fixed", args) if args.len() == 2 => {
+            let v = build_expr(cx, &args[0], funcs, helpers, module)?;
+            let d = build_expr(cx, &args[1], funcs, helpers, module)?;
+            let f = match v.ty {
+                Ty::Float => v.val,
+                Ty::Int => cx.builder.ins().fcvt_from_sint(types::F64, v.val),
+                _ => {
+                    return Err(NativeError::Unsupported(
+                        "float.fixed needs a number in the native subset".into(),
+                    ))
+                }
+            };
+            if d.ty != Ty::Int {
+                return Err(NativeError::Unsupported(
+                    "float.fixed needs a whole number of decimals in the native subset".into(),
+                ));
+            }
+            let callee = module.declare_func_in_func(helpers.float_fixed, cx.builder.func);
+            let call = cx.builder.ins().call(callee, &[f, d.val]);
+            drop_temp(cx, v, helpers, module);
+            drop_temp(cx, d, helpers, module);
+            match cx.builder.inst_results(call).first().copied() {
+                Some(r) => V { val: r, ty: Ty::Str, owned: true },
+                None => return Err(NativeError::Backend("float.fixed produced no value".into())),
             }
         }
         ExprKind::Call("float", args) if args.len() == 1 => {
