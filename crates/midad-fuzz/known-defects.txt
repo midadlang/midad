@@ -1,0 +1,19 @@
+# Defects this harness reproduces today, one signature per line, in the form
+#
+#   kind|stage|detail
+#
+# A case that matches a line here is reported as KNOWN and does not fail the
+# run, so the CI gate stays green while the defect is open and still catches the
+# next one. Delete a line when its defect is fixed: the case then becomes a
+# normal failure again, which is what a regression should look like.
+#
+# Both entries below are the same missing cap. `html:NAME` nests by indentation
+# and nothing bounds the depth, so a template nested about 1,644 levels deep
+# overflows an 8 MiB stack in the parse stage (407 levels on 2 MiB), and the
+# process aborts instead of answering with a diagnostic. The project stage
+# reaches the same recursion through project::load.
+#
+#   abort|parse|killed by SIGABRT: stack overflow
+#   abort|project|killed by SIGABRT: stack overflow
+abort|parse|killed by SIGABRT: stack overflow
+abort|project|killed by SIGABRT: stack overflow

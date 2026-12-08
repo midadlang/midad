@@ -35,7 +35,7 @@ worked out the shape of; this is the kind of work behind them.
 | A limit that is out of date | `docs/LIMITS.md` is meant to be honest. An entry that is no longer true is a docs bug, and the fix names the code that made it untrue. |
 | A diagnostic with no fix | `midad explain CODE` prints what the code means and what to do about it. A code whose second half is thin is a small, self-contained change; `docs/DIAGNOSTICS.md` is generated from it. |
 | A page in the web library | `docs/web/` is ten pages on the server framework, and the build runs every example on them. A page that is missing a case you hit is a page worth adding. |
-| A case for the fuzzers | `crates/midad-core/tests/fuzz_structured.rs` and its neighbours take inputs and assert the parser and interpreter do not panic. A shape that used to break is a case that stays. |
+| A case for the fuzzers | `crates/midad-core/tests/fuzz_structured.rs` and its neighbours take inputs and assert the parser and interpreter do not panic. `crates/midad-fuzz` generates whole programs from the grammar and runs them in a child process, so a panic, a hang and a signal are all findings ([docs/FUZZING.md](docs/FUZZING.md)). A shape that used to break is a case that stays. |
 
 Two things make a first pull request easy to land: it changes one thing, and it
 says which file it changed and why. The four commands under "Build and test" run

@@ -1,0 +1,52 @@
+name: fuzz
+
+# A bounded fuzz pass over the parser, the checker, the formatter, the project
+# loader and the interpreter, on generated programs. A panic, a hang or a signal
+# fails the job unless its signature is listed in
+# crates/midad-fuzz/known-defects.txt, so a fixed defect cannot regress quietly
+# and an open one does not block every pull request.
+#
+# Bounded by case count on a pull request, so the same cases run on every
+# machine; bounded by time at night, where the point is to explore.
+on:
+  pull_request:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+jobs:
+  short:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: fuzz
+        run: cargo run -p midad-fuzz -- run --cases 8000 --seed 1 --quiet --out target/fuzz
+      - name: keep what crashed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings
+          path: target/fuzz
+          if-no-files-found: ignore
+
+  long:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: fuzz
+        run: cargo run -p midad-fuzz -- run --seconds 900 --seed 2 --quiet --out target/fuzz
+      - name: keep what crashed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings-long
+          path: target/fuzz
+          if-no-files-found: ignore
