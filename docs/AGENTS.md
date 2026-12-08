@@ -126,8 +126,9 @@ these is a plan.
   `dependencies:` is parsed and unused ([LIMITS.md](LIMITS.md)).
 - **No language server.** `editors/vscode` ships syntax colouring only
   ([LIMITS.md](LIMITS.md) section Not built at all).
-- **The compiled backends refuse the database and uploads**, so an app with a
-  database runs interpreted or on the C backend
+- **The compiled backends refuse uploads, and a Cranelift build refuses
+  `db.query`**, so an app that reads rows back out of a database runs
+  interpreted or on the C backend, while one that only writes can be compiled
   ([APP-GAP-ANALYSIS.md](APP-GAP-ANALYSIS.md)).
 - **No migrations, no revocable sessions, no rate limit, no background work**
   ([APP-GAP-ANALYSIS.md](APP-GAP-ANALYSIS.md)).

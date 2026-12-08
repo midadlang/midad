@@ -19,8 +19,8 @@ if these rows disagree with it.
 | C builds | 68 |
 | C refuses by name | 15 |
 | C refuses, Cranelift builds (the documented fallback) | 4 |
-| Cranelift builds | 52 |
-| Cranelift refuses by name | 35 |
+| Cranelift builds | 58 |
+| Cranelift refuses by name | 29 |
 | cells that are a probe error rather than an answer | 0 |
 
 How to read a cell:
@@ -59,13 +59,13 @@ call site. `none` means no grant is needed in any backend.
 | `crypto.hmac_sha256` | ok | yes | yes | none |
 | `crypto.pbkdf2_sha256` | ok | no, refused | no, refused | none |
 | `crypto.sha256` | ok | yes | yes | none |
-| `db.begin` | ok | no, refused | yes | none |
-| `db.close` | ok | no, refused | yes | none |
-| `db.commit` | ok | no, refused | yes | none |
-| `db.exec` | ok | no, refused | yes | none |
-| `db.open` | ok | no, refused | yes | `db` plus the run-time path check |
+| `db.begin` | ok | yes | yes | none |
+| `db.close` | ok | yes | yes | none |
+| `db.commit` | ok | yes | yes | none |
+| `db.exec` | ok | yes | yes | none |
+| `db.open` | ok | yes | yes | `db` plus the run-time path check |
 | `db.query` | ok | no, refused | yes | none |
-| `db.rollback` | ok | no, refused | yes | none |
+| `db.rollback` | ok | yes | yes | none |
 | `del` | ok | yes | yes | C copies on every call, so `m = del(m, ...)` stays quadratic there (see [SPEC.md](SPEC.md)) |
 | `env.get` | ok | no, refused | no, refused | `env` |
 | `eval_source` | ok | no, refused | no, refused | `eval` |

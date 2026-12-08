@@ -830,3 +830,128 @@ fn at_or_answers_the_same_default_on_every_path() {
         "let xs = [\"a\", \"b\"];\nprint(at_or(xs, 0, \"none\"));\nprint(at_or(xs, 9, \"none\"));\nprint(str(at_or([1, 2], 5, 0)));\nprint(str(at_or([1.5], 3, 0.5)));",
     );
 }
+/// A database program on all three paths. The frontmatter grants one database
+/// file, and every path runs on its own copy of it: the first run would
+/// otherwise leave rows the second one reads. `$DB` in the body is that path as
+/// a string literal.
+fn agree_db(label: &str, body: &str) {
+    let build_src = |tag: &str| -> &'static str {
+        let dir = tmp(tag);
+        let db = dir.join("app.db");
+        let text = format!(
+            "---\nmidad: \"0.1\"\nmodule: t\npermissions:\n  db: [\"{}\"]\n---\n```exec\n{}\n```\n",
+            db.display(),
+            body.replace("$DB", &format!("\"{}\"", db.display()))
+        );
+        Box::leak(text.into_boxed_str())
+    };
+    let want = interp(build_src("db-interp"));
+    let (p, d) = midad_core::analyze(build_src("db-analyze"));
+    assert!(d.iter().all(|x| x.is_warning()), "{label}: {d:?}");
+    let p = p.expect("program");
+    if cc_ready() {
+        let out = tmp("db-c").join("prog");
+        midad_native::c_backend::build_program_c(&p, out.to_str().expect("utf-8"))
+            .expect("c build");
+        assert_eq!(run_bin(&out), want, "{label}: C backend disagrees with the interpreter");
+    }
+    if archive_ready() {
+        let out = tmp("db-cl").join("prog");
+        match midad_native::build_program_executable(&p, out.to_str().expect("utf-8")) {
+            Ok(_) => assert_eq!(
+                run_bin(&out),
+                want,
+                "{label}: Cranelift backend disagrees with the interpreter"
+            ),
+            Err(e) => panic!("{label}: cranelift must build this database program: {e:?}"),
+        }
+    }
+}
+
+/// A transaction that rolls back leaves nothing, and one that commits stays.
+/// The check is `db.exec`'s change count, because a typed native build has no
+/// `db.query` to read the rows back with: deleting the row that was rolled back
+/// changes 0 rows, and deleting the one that was committed changes 1.
+#[test]
+fn a_transaction_agrees_on_every_path() {
+    agree_db(
+        "db-transaction",
+        "let conn = db.open($DB);\n\
+         db.exec(conn, \"create table if not exists t (id integer primary key, v text)\", []);\n\
+         db.begin(conn);\n\
+         let rolled = db.exec(conn, \"insert into t (v) values (?)\", [\"rolled\"]);\n\
+         db.rollback(conn);\n\
+         db.begin(conn);\n\
+         let kept = db.exec(conn, \"insert into t (v) values (?)\", [\"kept\"]);\n\
+         db.commit(conn);\n\
+         let gone = db.exec(conn, \"delete from t where v = ?\", [\"rolled\"]);\n\
+         let stays = db.exec(conn, \"delete from t where v = ?\", [\"kept\"]);\n\
+         db.close(conn);\n\
+         print(str(rolled));\nprint(str(kept));\nprint(str(gone));\nprint(str(stays));",
+    );
+}
+
+/// Parameters of every type in one statement, which is what an insert into a
+/// real table looks like. A native list holds one element type, so a written-out
+/// parameter list lowers to an array of tagged entries instead: each value binds
+/// as what it is, the way the interpreter binds it.
+#[test]
+fn database_parameters_of_each_type_agree() {
+    agree_db(
+        "db-params",
+        "let conn = db.open($DB);\n\
+         db.exec(conn, \"create table if not exists p (i integer, f real, s text, b boolean)\", []);\n\
+         let n = db.exec(conn, \"insert into p (i, f, s, b) values (?, ?, ?, ?)\", [7, 1.5, \"x\", true]);\n\
+         print(str(n));\n\
+         let m = db.exec(conn, \"delete from p where s = ? and i = ?\", [\"x\", 7]);\n\
+         print(str(m));\n\
+         let none = db.exec(conn, \"delete from p where s = ?\", [\"missing\"]);\n\
+         print(str(none));\n\
+         db.close(conn);\n",
+    );
+}
+
+/// A second `begin` and a `commit` with none open are SQLite's errors, passed
+/// on under the call's own name: the refusal text is the interpreter's on every
+/// path, and a refusal is a single line on stderr with status 1.
+#[test]
+fn a_misused_transaction_refuses_the_same_way_on_every_path() {
+    agree_db(
+        "db-misuse",
+        "let conn = db.open($DB);\n\
+         db.begin(conn);\n\
+         db.begin(conn);\n\
+         db.close(conn);\n",
+    );
+}
+
+/// `db.query` answers a list of maps whose values are typed per column and per
+/// row, and the native subset has no dynamic value to put them in, so a
+/// Cranelift build refuses it by name instead of answering something the
+/// interpreter would not have answered.
+#[test]
+fn cranelift_refuses_db_query_by_name() {
+    if !archive_ready() {
+        return;
+    }
+    let dir = tmp("db-query");
+    let db = dir.join("app.db");
+    let src: &'static str = Box::leak(
+        format!(
+            "---\nmidad: \"0.1\"\nmodule: t\npermissions:\n  db: [\"{}\"]\n---\n```exec\nlet conn = db.open(\"{}\");\nlet rows = db.query(conn, \"select 1\", []);\nprint(str(len(rows)));\n```\n",
+            db.display(),
+            db.display()
+        )
+        .into_boxed_str(),
+    );
+    let (p, d) = midad_core::analyze(src);
+    assert!(d.iter().all(|x| x.is_warning()), "{d:?}");
+    let p = p.expect("program");
+    let out = dir.join("prog");
+    match midad_native::build_program_executable(&p, out.to_str().expect("utf-8")) {
+        Err(midad_native::NativeError::Unsupported(m)) => {
+            assert!(m.contains("db.query"), "the refusal must name the builtin: {m}");
+        }
+        other => panic!("cranelift must refuse db.query by name, got {other:?}"),
+    }
+}

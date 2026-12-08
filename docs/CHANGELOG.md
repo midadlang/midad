@@ -27,6 +27,25 @@ what changed and what to do about it.
 - The `ffi_calls_libm` test named Linux shared objects only; it now picks `libSystem.B.dylib` on macOS, so the foreign-call path is tested there too. Not run on a Mac from here.
 - The editor's list is the command's list, and a test says so. `midad-lsp` already published what `midad check` prints, because both make the same three checker calls; nothing failed when the two drifted, so a diagnostic could reach the command and not the editor and nobody would know until someone typed the program. `crates/midad-lsp/tests/parity.rs` now starts the server the way an editor does and compares its diagnostics with `midad check --json` for every program the repository ships: 90 files under `eval/`, `examples/` and `lib/`, compared on code, severity, range and message. The `extern "C"` declarations the language's own error tests use are in it too, written out as files and compared both ways, so a string crossing into C or back out of it reaches the editor with the refusal the command prints. A diagnostic added to the checker needs no second implementation to reach the editor; the test is what catches it if it reaches only one of the two.
 
+- `db.*` works in a Cranelift build (`midad build --native-all --backend
+  cranelift`) for everything but `db.query`: `db.open`, `db.exec`, `db.close`,
+  `db.begin`, `db.commit` and `db.rollback` now call SQLite through the runtime
+  archive, which loads the same fifteen `sqlite3_*` symbols with `dlopen` and
+  reports the interpreter's own sentences. A transaction therefore runs compiled:
+  `begin immediate`, `commit` and `rollback`, with SQLite's errors under the
+  call's name. `db.query` still refuses by name, because it answers a list of
+  maps whose values are typed per column and the typed native subset has no
+  dynamic value for one; typed collections are what unblocks it, and until then
+  a program that reads rows back runs interpreted or on the C backend. A
+  parameter list written out at the call binds each value as its own type, so an
+  insert with a number and a string in one statement works, while a list held in
+  a variable stays one element type the way every native list does. What to do:
+  nothing, unless a program relied on the old refusal to keep it off Cranelift.
+  `crates/midad-native/tests/four_paths.rs` runs a transaction, a mixed-type
+  parameter list and a misused transaction through all three backends and
+  compares the output; `docs/DATABASE.md` and `docs/BUILTIN-SUPPORT.md` say what
+  each backend answers.
+
 ## 0.1.1 - 2026-12-04
 
 ### Breaking changes (read before upgrading from 0.1.0)

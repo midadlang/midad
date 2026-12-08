@@ -110,12 +110,30 @@ Which backend answers `db.*` today:
 | --- | --- |
 | interpreter | yes |
 | C (`--backend c`, `--native-handlers`) | yes, one build flag `-ldl` on Linux |
-| Cranelift | refuses by name: `builtin `db.open`` |
-| `midad-rt` (a Cranelift binary) | refuses by name |
+| Cranelift and `midad-rt` (a Cranelift binary) | `db.open`, `db.exec`, `db.close`, `db.begin`, `db.commit`, `db.rollback`; `db.query` refuses by name |
 
-A program that uses `db.*` under Cranelift has to run interpreted or be built
-with the C backend; the refusal names the builtin, so it cannot silently do
-nothing.
+`db.query` is the one call the typed path does not answer. It returns a list of
+maps whose values are typed per column and per row, and the interpreter and the
+C backend carry a value that keeps its tag; a Cranelift program is typed, so
+there is nowhere to put a column whose type is only known at run time. It
+refuses by name rather than answer something the interpreter would not have
+answered, and typed collections are what makes the answer representable. A
+program that needs to read rows back runs interpreted or on the C backend.
+
+A transaction on the Cranelift path is the interpreter's transaction: `begin
+immediate`, `commit`, `rollback`, SQLite's own errors under the call's own name,
+and a transaction still open when the connection closes is rolled back by
+SQLite. The two paths agree byte for byte, checked by
+`a_transaction_agrees_on_every_path` in
+`crates/midad-native/tests/four_paths.rs`; since a typed program cannot read the
+rows back, that test checks the transaction with `db.exec`'s change count (the
+row that was rolled back is gone, the one that was committed is there).
+
+A parameter list written out at the call binds each value as its own type, so
+`db.exec(conn, "insert into t (n, s) values (?, ?)", [7, "x"])` works on the
+Cranelift path as it does on the others. A list held in a variable is one
+element type, because a native list is, so a variable holding a number and a
+string in one list is refused by name there.
 
 ## 6. Bounded memory
 
@@ -169,8 +187,9 @@ about itself or its dependencies, and the security track in
 ## 10. Order of work
 
 1. SQLite: open, parameterized query and exec, transactions, the capability
-   grant, the C ABI, parity and injection tests. Built for the interpreter and
-   the C backend; Cranelift and `midad-rt` still refuse `db.*` by name.
+   grant, the C ABI, parity and injection tests. Built for the interpreter, the
+   C backend and the Cranelift/`midad-rt` path, which answers every call except
+   `db.query` (refused by name; see section 5).
 2. Sessions and password hashing on top of the crypto builtins, so the demo can
    become an app with accounts.
 3. PostgreSQL through `libpq`, same surface, same tests.

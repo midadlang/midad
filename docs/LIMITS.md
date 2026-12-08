@@ -66,8 +66,11 @@ model to call; an intent with no fallback is refused by name. A function named
 `exec` block and then the entry function (`entry:` or `main`), like the
 interpreter.
 
-`db.*` is not on that list: the C backend covers it, loading the system's
-SQLite at run time. Cranelift and `midad-rt` refuse it by name.
+`db.*` is not on that list: the C backend covers all of it, and a Cranelift
+build covers all of it except `db.query`, each loading the system's SQLite at
+run time. `db.query` refuses by name there, because it answers a list of maps
+whose values are typed per column and the typed subset has no dynamic value for
+one.
 
 - **A map of strings runs on all three paths.** A map literal whose values are
   strings builds under Cranelift as well as under the C backend and the
@@ -376,7 +379,9 @@ instead of only where its data happens to be in scope. What they do not have:
   to add a `limit` or aggregate in SQL. The cap is the same number in the
   interpreter and in a compiled build.
 - A parameter can be a string, a number, a float, a boolean or null. A list or a
-  map in `params` is an error naming the position, not a stringified value.
+  map in `params` is an error naming the position, not a stringified value. A
+  written-out parameter list may mix those types; a list held in a variable is
+  one element type in a native build, because a native list is.
 - Identifiers cannot be bound in any SQL dialect, so a table or column name built
   from input is still a name built from input. `docs/DATABASE.md` says so.
 - Not built: a caller-set row cap, a prepared-statement cache, a per-connection

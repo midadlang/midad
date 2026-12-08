@@ -90,6 +90,16 @@ const STALE: &[(&str, &str, &str)] = &[
         "db.* works on the C path, with a differential test",
     ),
     (
+        "docs/DATABASE.md",
+        "still refuse `db.*` by name",
+        "a Cranelift build answers every db.* call except db.query, which refuses by name",
+    ),
+    (
+        "docs/NATIVE.md",
+        "needs a calling convention to a loaded library",
+        "a Cranelift build answers the db.* calls and refuses db.query by name",
+    ),
+    (
         "docs/SECURITY.md",
         "No dependency audit has been run",
         "a cargo audit job runs in CI, advisory only",
