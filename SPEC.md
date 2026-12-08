@@ -97,6 +97,10 @@ unary   = ( "-" | "not" | "!" ) unary | primary ;
 primary = INT | FLOAT | STRING | "true" | "false" | "null" | ident | "{" [ expr ":" expr {"," expr ":" expr} ] "}"
         | call | "[" [ expr {"," expr} ] "]" | "(" expr ")" ;
 call    = name "(" [ expr {"," expr} ] ")" ;               (* name may contain dots: fs.read *)
+STRING  = '"' { char | "{{" | "}}" | "{" ident [ ":" "." INT "f" ] "}" } '"' ;
+        (* a hole inserts a value: `{name}` is `str(name)`, `{name:.Nf}` is
+           `float.fixed(name, N)`; `{{` and `}}` write a literal brace, and a
+           lone `{` or `}` is E0100 *)
 ```
 
 ## 2.1 Modules and projects
@@ -362,6 +366,14 @@ model reading the spec sees the flag without reading this section.
   (`idiv(-7, 2)` is -4, `idiv(7, -2)` is -4), refuses a zero denominator like `/`
   does, and reports `integer overflow` for the one pair that cannot be divided.
   `%` keeps its meaning, and it truncates with the quotient.
+- A string with a `{name}` hole is a `+` chain built at parse time: the literal
+  pieces, `str(name)` for a plain hole, and `float.fixed(name, n)` for
+  `{name:.Nf}`. A hole holds a name, not an expression, so `{a + b}` is `E0100`.
+  `{{` and `}}` write a literal brace; a lone `{` or `}` is `E0100` with the
+  escape in the help. The count is 0 to 20. Nothing else is a format: no width,
+  no padding, no alignment, and `{name:>8}` is refused rather than half-honoured.
+  A hole on an `option` or a `result` prints what `str` prints (`None`,
+  `Some(3)`) and carries the same `W011` warning.
 - Integer overflow, division by zero, bad index, wrong dynamic type: runtime
   error with a span, never a panic. An HTTP request runs under a 50M-step budget
   and a 2-second wall-clock budget; `midad run` and a compiled binary have no

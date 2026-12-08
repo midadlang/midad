@@ -210,6 +210,12 @@ The standard library covers strings, lists, maps, JSON (`json.parse` once, then
 `time.add_days`, UTC), file and HTTP access, and HTTP serving with request and
 response headers, static files and catch-all routes.
 
+A string can carry values: `"price {price:.2f}"` inserts `price` with two
+decimals, `"n {n}"` inserts it the way `str(n)` does, and `{{` / `}}` write a
+literal brace. That is the whole format language, on purpose: no width, no
+padding, no alignment, and a lone `{` is a compile error rather than a silent
+literal.
+
 A program can be several files. `imports:` in the frontmatter names other `.md`
 files, and a directory with a `midad.toml` is a project that `midad run .` can
 start:

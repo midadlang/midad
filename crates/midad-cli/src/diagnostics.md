@@ -112,7 +112,7 @@ at the call site and carries its own advice.
 | `E0004` | error | invalid module name `{}` | use letters, digits and underscores, starting with a letter |
 | `E0005` | error | invalid frontmatter: {e} | the message names the field: add a `module:` line, close the frontmatter with `---`, and keep every key at the left margin |
 | `E0006` | error | frontmatter has both `midad:` and `mdx:` version keys | keep one: `midad: "0.1"`. `mdx:` is only for files written before the rename |
-| `E0100` | error | expression cannot be parsed | check the brackets and operators around the caret; a missing `)` or `,` is the usual cause |
+| `E0100` | error | expression cannot be parsed | check the brackets and operators around the caret; a missing `)` or `,` is the usual cause. In a string, `{name}` is a value hole, `{name:.2f}` fixes its decimals, `{{` and `}}` write a brace, and a lone `{` or `}` is this error |
 | `E0101` | error | `{open}` is never closed | add `{close}` where this `{open}` ends |
 | `E0102` | error | blocks are nested too deeply | move the inner part into its own function |
 | `E0110` | error | invalid command name `{name}` | use letters, digits and underscores, starting with a letter |

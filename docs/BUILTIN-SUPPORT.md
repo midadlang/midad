@@ -15,11 +15,11 @@ if these rows disagree with it.
 
 | measured | count |
 | --- | ---: |
-| builtins in the table | 74 |
-| C builds | 56 |
+| builtins in the table | 75 |
+| C builds | 57 |
 | C refuses by name | 14 |
 | C refuses, Cranelift builds (the documented fallback) | 4 |
-| Cranelift builds | 40 |
+| Cranelift builds | 41 |
 | Cranelift refuses by name | 34 |
 | cells that are a probe error rather than an answer | 0 |
 
@@ -65,6 +65,7 @@ call site. `none` means no grant is needed in any backend.
 | `env.get` | ok | no, refused | no, refused | `env` |
 | `eval_source` | ok | no, refused | no, refused | `eval` |
 | `float` | ok | no, refused | yes | none |
+| `float.fixed` | ok | yes | yes | none |
 | `float.parse` | ok | no, refused | yes | none |
 | `float_or` | ok | no, refused | yes | none |
 | `fs.read` | ok | no, refused | no, refused | `fs_read`, run-time path check |

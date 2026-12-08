@@ -62,6 +62,9 @@ interpreter (`midad run`, or a bundled build).
 - `const` (cannot be reassigned) and `let` (can), `if` / `else`, `while`, early
   `return`. Conditions must be `boolean`.
 - Strings: `"a" + "b"`, `==` / `!=`, `len(s)`, `split`, `replace`, `str(x)`.
+- A string can carry values: `"price {p:.2f}"` inserts `p` with two decimals
+  and `"n {n}"` inserts it the way `str(n)` does. `{{` and `}}` write a literal
+  brace, and a lone `{` is a compile error.
 - Lists and maps are values with copy-on-write semantics, so `push(b, x)` on a
   copy leaves the original alone. `push`, `set_at` and `sort` change their first
   argument and answer nothing; write them as statements:
