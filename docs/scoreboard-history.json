@@ -519,5 +519,20 @@
    "Safety": 94,
    "Distribution readiness": 100
   }
+ },
+ {
+  "date": "2026-12-08 20:51",
+  "total": 91,
+  "areas": {
+   "Language features": 100,
+   "Checker": 99,
+   "Backends": 100,
+   "Tests": 96,
+   "Docs": 100,
+   "LLM-writability": 55,
+   "Speed": 74,
+   "Safety": 94,
+   "Distribution readiness": 100
+  }
  }
 ]
