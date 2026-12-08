@@ -4,6 +4,29 @@ midad is pre-1.0 and breaking changes are cheapest now, so they are made
 deliberately and written down here rather than smoothed over. Each entry says
 what changed and what to do about it.
 
+## Unreleased
+
+### Fixed
+
+- **A `let` type annotation was parsed and then ignored.** `let s: string = 1;`
+  checked clean, and so did every other annotation in every program: the parser
+  read the type, validated that it named a type, and threw it away, so the
+  checker never compared it to the initializer. An annotation is now part of the
+  declaration, checked against the value it is given, and it is the type the name
+  carries afterwards. What to do: an annotation that disagrees with its
+  initializer is now `E0230` and the message names both sides. Nothing in this
+  repository's own examples, docs or tests changed: they were checked against the
+  new rule and none of them disagreed with itself.
+
+### Added
+
+- **Typed collections: `list<T>` and `map<K, V>`.** The element type is written
+  in the annotation, `at(xs, i)` answers the element type rather than `any`,
+  `get(m, k)` answers the value type, a list literal takes the type its elements
+  agree on, and assigning a `list<string>` where a `list<number>` is expected is
+  a static error that names both sides. A bare `list` or `map` still means
+  `list<any>` / `map<any, any>`, so nothing that compiles today stops compiling.
+
 ## 0.7.0 - 2026-12-08
 
 Two changes to what a string means, and one new builtin behind them.

@@ -425,18 +425,20 @@ impl<'x, 'a> BP<'x, 'a> {
             self.diags.push(err("E0160", format!("invalid variable name `{name}`"), ro, name.len().max(1)));
             return None;
         }
+        let mut ann_ty: Option<crate::ast::Type> = None;
         if let Some(ty) = ann {
             if declares {
-                // annotation is validated but not yet stored in the AST
+                // The annotation travels with the declaration: the checker reads
+                // it, and a collection's element type comes from it.
                 let ann_off = ro + r[..eq].find(':').unwrap_or(0) + 1 + (ty.len() - ty.trim_start().len());
-                parse_ty(ty, ann_off, self.diags);
+                ann_ty = parse_ty(ty, ann_off, self.diags);
             } else {
                 self.diags.push(err("E0160", "type annotations are only allowed on `let`/`const` declarations", ro, left.len().max(1)));
                 return None;
             }
         }
         match parse_expr(expr_txt, eo) {
-            Ok(expr) => Some(if declares { Stmt::Let { name, expr, mutable, span } } else { Stmt::Set { name, expr, span } }),
+            Ok(expr) => Some(if declares { Stmt::Let { name, expr, mutable, span, ty: ann_ty } } else { Stmt::Set { name, expr, span } }),
             Err(d) => {
                 self.diags.push(d);
                 if declares {
