@@ -127,7 +127,7 @@ fn run_post(url: &str, body: &str, ctype: &str, net: &str) -> Result<String, Str
 fn a_post_carries_its_body_and_its_content_type() {
     let (port, seen) = serve_capture("HTTP/1.1 200 OK\r\ncontent-length: 7\r\nconnection: close\r\n\r\ncreated");
     let net = format!("http://127.0.0.1:{port}");
-    let out = run_post(&format!("{net}/x"), "{\\\"a\\\":1}", "application/json", &net).expect("ran");
+    let out = run_post(&format!("{net}/x"), "{{\\\"a\\\":1}}", "application/json", &net).expect("ran");
     assert_eq!(out, "created\n");
     let request = seen.recv_timeout(std::time::Duration::from_secs(5)).expect("a request arrived");
     assert!(request.starts_with("POST /x HTTP/1.1\r\n"), "{request}");

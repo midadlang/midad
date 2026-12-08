@@ -56,7 +56,7 @@ prints! {
     else_if_chain_one_line: "```exec\nlet n = 2;\nif (n > 2) { print(\"big\"); } else if (n == 2) { print(\"two\"); } else { print(\"small\"); }\n```\n" => "two\n";
     one_line_body_with_several_statements: "```exec\nlet n = 2;\nif (n > 1) { print(\"a\"); print(\"b\"); } else { print(\"c\"); }\n```\n" => "a\nb\n";
     one_line_if_inside_a_function: "```fn\nfunction label(n: number): string {\n  if (n > 1) { return \"big\"; } else { return \"small\"; }\n}\n```\n\n```exec\nprint(label(2));\nprint(label(0));\n```\n" => "big\nsmall\n";
-    string_with_braces_one_line: "```exec\nlet n = 1;\nif (n == 1) { print(\"{ not a block }\"); } else { print(\"no\"); }\n```\n" => "{ not a block }\n";
+    string_with_braces_one_line: "```exec\nlet n = 1;\nif (n == 1) { print(\"{{ not a block }}\"); } else { print(\"no\"); }\n```\n" => "{ not a block }\n";
 }
 
 #[test]
