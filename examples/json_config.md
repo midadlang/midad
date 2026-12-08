@@ -17,7 +17,7 @@ function setting(doc: string, path: string, fallback: string): string {
 }
 
 function main() {
-  let doc = "{\"service\": {\"name\": \"billing\", \"port\": 8080}, \"debug\": true}";
+  let doc = "{{\"service\": {{\"name\": \"billing\", \"port\": 8080}}, \"debug\": true}}";
   print("name: " + setting(doc, "service.name", "unnamed"));
   print("port: " + setting(doc, "service.port", "0"));
   print("timeout: " + setting(doc, "service.timeout", "30"));

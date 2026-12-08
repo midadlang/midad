@@ -49,7 +49,7 @@ function checked_floor(text: string): result {
 ```
 
 ```exec
-const doc = "{\"region\": \"eu\", \"tax_rate\": \"8\", \"orders\": \"widgets:120,gadgets:45,cogs:7,sprockets:0\"}";
+const doc = "{{\"region\": \"eu\", \"tax_rate\": \"8\", \"orders\": \"widgets:120,gadgets:45,cogs:7,sprockets:0\"}}";
 const names = split("widgets,gadgets,cogs,sprockets,bolts", ",");
 
 let floor = 10;

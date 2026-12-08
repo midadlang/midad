@@ -249,14 +249,14 @@ fn result_values_display_as_ok_and_err() {
 fn json_null_is_the_null_value() {
     // JSON null is the null value, not the empty option: `is_null` answers
     // true for it, it round-trips as `null`, and `is_none` refuses it.
-    let src = "```exec\nlet v = json.parse(\"null\");\nprint(str(is_null(v)));\nprint(json.stringify(v));\nlet m = json.parse(\"{\\\"a\\\": null, \\\"b\\\": 2}\");\nprint(str(is_null(get(m, \"a\"))));\nprint(get(m, \"b\"));\nlet bad = json.parse(\"not json\");\nprint(str(is_none(bad)));\n```\n";
+    let src = "```exec\nlet v = json.parse(\"null\");\nprint(str(is_null(v)));\nprint(json.stringify(v));\nlet m = json.parse(\"{{\\\"a\\\": null, \\\"b\\\": 2}}\");\nprint(str(is_null(get(m, \"a\"))));\nprint(get(m, \"b\"));\nlet bad = json.parse(\"not json\");\nprint(str(is_none(bad)));\n```\n";
     let out = run(src, "");
     assert_eq!(out, Ok("true\nnull\ntrue\n2\ntrue\n".to_string()));
 }
 
 #[test]
 fn json_roundtrip_writes_none_back_as_null() {
-    let src = "```exec\nlet m = json.parse(\"{\\\"a\\\": null}\");\nprint(json.stringify(m));\n```\n";
+    let src = "```exec\nlet m = json.parse(\"{{\\\"a\\\": null}}\");\nprint(json.stringify(m));\n```\n";
     let out = run(src, "");
     assert_eq!(out, Ok("{\"a\":null}\n".to_string()));
 }
@@ -352,7 +352,7 @@ fn parsing_never_aborts_the_program() {
 #[test]
 fn json_is_parsed_once_then_walked() {
     let out = run(
-        "```exec\nconst doc = json.parse(\"{\\\"a\\\": {\\\"b\\\": [10, 20, {\\\"c\\\": \\\"deep\\\"}]}}\");\nprint(json.stringify(json.at(doc, \"a.b.1\")));\nprint(json.stringify(json.at(doc, \"a.b.2.c\")));\nprint(json.stringify(json.at(doc, \"a.missing\")));\nprint(json.stringify(json.at(doc, \"a.b.9\")));\n```\n",
+        "```exec\nconst doc = json.parse(\"{{\\\"a\\\": {{\\\"b\\\": [10, 20, {{\\\"c\\\": \\\"deep\\\"}}]}}}}\");\nprint(json.stringify(json.at(doc, \"a.b.1\")));\nprint(json.stringify(json.at(doc, \"a.b.2.c\")));\nprint(json.stringify(json.at(doc, \"a.missing\")));\nprint(json.stringify(json.at(doc, \"a.b.9\")));\n```\n",
         "",
     );
     assert_eq!(out, Ok("20\n\"deep\"\nnull\nnull\n".to_string()));
@@ -584,4 +584,17 @@ fn a_doubled_brace_prints_one_brace() {
         "",
     );
     assert_eq!(out, Ok("{x}\n{\"port\": 8080}\n".to_string()));
+}
+
+#[test]
+fn float_fixed_is_the_one_format_control() {
+    // The only format spec in the language: a fixed number of decimals, which
+    // is what money and percentages need. It takes an int or a float and
+    // answers a string, so `{p:.2f}` is a hole with a spec rather than a
+    // second kind of value.
+    let out = run(
+        "```exec\nlet p = 12.345;\nprint(\"price {p:.2f} end\");\nprint(float.fixed(7, 2));\nprint(float.fixed(2.4, 0));\n```\n",
+        "",
+    );
+    assert_eq!(out, Ok("price 12.35 end\n7.00\n2\n".to_string()));
 }

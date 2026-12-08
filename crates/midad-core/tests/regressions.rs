@@ -68,13 +68,13 @@ prints! {
     // friction-log 2: json_get re-parsed the document on every call; json.at
     // walks an already-parsed value instead.
     json_at_walks_a_parsed_path:
-        "```exec\nlet doc = json.parse(\"{\\\"a\\\":{\\\"b\\\":[10,20]}}\");\nprint(str(json.at(doc, \"a.b.1\")));\n```\n"
+        "```exec\nlet doc = json.parse(\"{{\\\"a\\\":{{\\\"b\\\":[10,20]}}}}\");\nprint(str(json.at(doc, \"a.b.1\")));\n```\n"
         => "20\n";
 
     // friction-log 3: json_get returned a string for every value, so a number
     // arrived as text and arithmetic on it failed at the next step.
     json_get_keeps_the_value_type:
-        "```exec\nlet text = \"{\\\"title\\\": \\\"Dune\\\", \\\"pages\\\": 412}\";\nif let Some(n) = json_get(text, \"pages\") {\n  print(str(n));\n}\n```\n"
+        "```exec\nlet text = \"{{\\\"title\\\": \\\"Dune\\\", \\\"pages\\\": 412}}\";\nif let Some(n) = json_get(text, \"pages\") {\n  print(str(n));\n}\n```\n"
         => "412\n";
 
     // friction-log 1: no date or time functions at all.

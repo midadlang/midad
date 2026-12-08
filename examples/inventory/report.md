@@ -85,7 +85,7 @@ function reorder(pairs: string, floor: number): list {
 ```
 
 ```exec
-const doc = "{\"region\": \"eu\", \"tax_rate\": \"8\", \"orders\": \"widgets:120,gadgets:45,cogs:7,sprockets:0\"}";
+const doc = "{{\"region\": \"eu\", \"tax_rate\": \"8\", \"orders\": \"widgets:120,gadgets:45,cogs:7,sprockets:0\"}}";
 
 let region = field(doc, "region");
 let pairs = field(doc, "orders");

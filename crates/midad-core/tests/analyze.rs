@@ -334,7 +334,7 @@ fn analysis_of_the_same_source_is_deterministic() {
 
 #[test]
 fn a_valid_program_that_uses_several_features_reports_nothing() {
-    let src = with("```state\ncount: number = 0\n```\n```fn\nfunction add(a: number, b: number): number {\n  return a + b;\n}\n```\n```html:row\nli {{ v }}\n```\n```exec\nlet xs = [1, 2, 3];\nlet total = 0;\nlet i = 0;\nwhile (i < len(xs)) {\n  total = add(total, at(xs, i));\n  i = i + 1;\n}\nlet m = {\"k\": \"v\"};\nlet j = json.parse(\"{\\\"a\\\":1}\");\nlet v = \"x\";\nlet row = html(\"row\");\nprint(str(total) + get(m, \"k\") + row + str(j));\n```\n");
+    let src = with("```state\ncount: number = 0\n```\n```fn\nfunction add(a: number, b: number): number {\n  return a + b;\n}\n```\n```html:row\nli {{ v }}\n```\n```exec\nlet xs = [1, 2, 3];\nlet total = 0;\nlet i = 0;\nwhile (i < len(xs)) {\n  total = add(total, at(xs, i));\n  i = i + 1;\n}\nlet m = {\"k\": \"v\"};\nlet j = json.parse(\"{{\\\"a\\\":1}}\");\nlet v = \"x\";\nlet row = html(\"row\");\nprint(str(total) + get(m, \"k\") + row + str(j));\n```\n");
     let (p, d) = analyze(&src);
     assert!(d.is_empty(), "a valid program reported {d:?}");
     assert!(p.is_some());

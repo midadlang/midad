@@ -13,7 +13,7 @@ value and binds it, so the missing case needs no separate test.
 
 ```fn
 function main() {
-  let doc = "{\"service\": {\"name\": \"billing\", \"port\": 8080}}";
+  let doc = "{{\"service\": {{\"name\": \"billing\", \"port\": 8080}}}}";
   if let Some(name) = json_get(doc, "service.name") {
     print("name: " + str(name));
   } else {
