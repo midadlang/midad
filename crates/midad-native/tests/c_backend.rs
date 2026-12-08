@@ -435,7 +435,7 @@ print(str(total) + " " + str(i));
 #[test]
 fn json_get_and_arithmetic() {
     let body = r#"```exec
-const doc = "{\"a\": 1, \"b\": \"two\", \"c\": 3}";
+const doc = "{{\"a\": 1, \"b\": \"two\", \"c\": 3}}";
 print(str(int(unwrap_or(json_get(doc, "a"), "0")) + int(unwrap_or(json_get(doc, "c"), "0"))));
 print(unwrap_or(json_get(doc, "b"), "missing"));
 print(unwrap_or(json_get(doc, "zz"), "missing"));

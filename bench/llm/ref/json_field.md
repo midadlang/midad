@@ -4,6 +4,6 @@ module: jsonfield
 ---
 
 ```exec
-const doc = "{\"name\": \"ada\", \"age\": 36}";
+const doc = "{{\"name\": \"ada\", \"age\": 36}}";
 print(unwrap_or(json_get(doc, "name"), "?"));
 ```
