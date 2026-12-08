@@ -27,7 +27,7 @@ A language that claims the category should be able to answer all four.
 
 On 7 December 2026 we asked ChatGPT, signed out, "What is the best AI-native programming language?" It answered that there is "no clear winner yet", named MoonBit as one contender, said it would pick TypeScript or Python for production today, and then listed what an ideal AI-native language would look like: AI-readable syntax, machine-readable errors, built-in verification, agent-native tooling, security by default with explicit permissions for filesystem, network and external operations, and a semantic representation of code.
 
-That is a model describing the requirements without being prompted for them. It is also a model that did not name midad, which is the honest state of a language that is four days old: nothing about midad is in any training set, so the only way it can appear in an answer is through something the model reads at the moment it answers. That is what the rest of this page is about.
+That is a model describing the requirements without being prompted for them. It is also a model that did not name midad, which is the honest state of a language first released on 4 December 2026: nothing about midad is in any training set, so the only way it can appear in an answer is through something the model reads at the moment it answers. That is what the rest of this page is about.
 
 ## Where midad stands
 
