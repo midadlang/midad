@@ -4367,6 +4367,51 @@ fn build_stmts<'s, M: Module>(
     Ok(false)
 }
 
+/// The lowering `str(x)` and a hole `{x}` share: a string is already one, a
+/// float goes through `float_to_str`, and a number or a boolean through
+/// `int_to_str` / `bool_to_str`. A list or a map has no native text form yet.
+fn stringify<'s, M: Module>(
+    cx: &mut BodyCx<'s, '_, '_>,
+    v: V,
+    helpers: &Helpers,
+    module: &mut M,
+) -> Result<V, NativeError> {
+    Ok(match v.ty {
+        // str(string) is the identity
+        Ty::Str => V { val: v.val, ty: Ty::Str, owned: v.owned },
+        Ty::Float => {
+            let callee = module.declare_func_in_func(helpers.float_to_str, cx.builder.func);
+            let call = cx.builder.ins().call(callee, &[v.val]);
+            let got = cx.builder.inst_results(call).first().copied();
+            match got {
+                Some(r) => V { val: r, ty: Ty::Str, owned: true },
+                None => return Err(NativeError::Backend("float_to_str produced no value".into())),
+            }
+        }
+        Ty::Int | Ty::Bool => {
+            let id = if v.ty == Ty::Int { helpers.int_to_str } else { helpers.bool_to_str };
+            let raw = if v.ty == Ty::Bool {
+                cx.builder.ins().uextend(types::I64, v.val)
+            } else {
+                v.val
+            };
+            let callee = module.declare_func_in_func(id, cx.builder.func);
+            let call = cx.builder.ins().call(callee, &[raw]);
+            drop_temp(cx, v, helpers, module);
+            let results = cx.builder.inst_results(call);
+            match results.first() {
+                Some(r) => V { val: *r, ty: Ty::Str, owned: true },
+                None => return Err(NativeError::Backend("str produced no value".into())),
+            }
+        }
+        _ => {
+            return Err(NativeError::Unsupported(
+                "native str() supports number, boolean and string for now".into(),
+            ))
+        }
+    })
+}
+
 fn build_expr<'s, M: Module>(
     cx: &mut BodyCx<'s, '_, '_>,
     e: &Expr<'s>,
@@ -5452,42 +5497,16 @@ fn build_expr<'s, M: Module>(
                 _ => return Err(NativeError::Unsupported("float() takes a number in native subset".into())),
             }
         }
-        ExprKind::Call("str", args) if args.len() == 1 => {
+ExprKind::Call("str", args) if args.len() == 1 => {
             let v = build_expr(cx, &args[0], funcs, helpers, module)?;
-            match v.ty {
-                // str(string) is the identity
-                Ty::Str => V { val: v.val, ty: Ty::Str, owned: v.owned },
-                Ty::Float => {
-                    let callee = module.declare_func_in_func(helpers.float_to_str, cx.builder.func);
-                    let call = cx.builder.ins().call(callee, &[v.val]);
-                    let got = cx.builder.inst_results(call).first().copied();
-                    match got {
-                        Some(r) => V { val: r, ty: Ty::Str, owned: true },
-                        None => return Err(NativeError::Backend("float_to_str produced no value".into())),
-                    }
-                }
-                Ty::Int | Ty::Bool => {
-                    let id = if v.ty == Ty::Int { helpers.int_to_str } else { helpers.bool_to_str };
-                    let raw = if v.ty == Ty::Bool {
-                        cx.builder.ins().uextend(types::I64, v.val)
-                    } else {
-                        v.val
-                    };
-                    let callee = module.declare_func_in_func(id, cx.builder.func);
-                    let call = cx.builder.ins().call(callee, &[raw]);
-                    drop_temp(cx, v, helpers, module);
-                    let results = cx.builder.inst_results(call);
-                    match results.first() {
-                        Some(r) => V { val: *r, ty: Ty::Str, owned: true },
-                        None => return Err(NativeError::Backend("str produced no value".into())),
-                    }
-                }
-                _ => {
-                    return Err(NativeError::Unsupported(
-                        "native str() supports number, boolean and string for now".into(),
-                    ))
-                }
-            }
+            stringify(cx, v, helpers, module)?
+        }
+        // A hole in a string stringifies exactly as `str` does. The checker has
+        // already refused one over an option or a result (E0262), so the value
+        // here is a string, a number, a float or a boolean.
+        ExprKind::Hole(inner) => {
+            let v = build_expr(cx, inner, funcs, helpers, module)?;
+            stringify(cx, v, helpers, module)?
         }
         // html("NAME"): render an `html:NAME` template. The template compiles to
         // a plan of escaped literal text and hole positions (crate::html::plan)
