@@ -1110,7 +1110,12 @@ impl<'p, 'a> Ctx<'p, 'a> {
                 }
             }
             ExprKind::Map(pairs) => {
+                // Keys are strings, so a map literal carries the type its values
+                // agree on: `{"a": 1}` is a `map<string, number>` and `get` on it
+                // answers a number. Values that disagree make it a bare `map`.
                 let mut ok = true;
+                let mut val: Option<Type> = None;
+                let mut agree = true;
                 for (k, v) in pairs {
                     match self.expr(k, scope) {
                         Some(t) if compat(Str, t.clone()) => {}
@@ -1120,9 +1125,23 @@ impl<'p, 'a> Ctx<'p, 'a> {
                         }
                         None => ok = false,
                     }
-                    ok &= self.expr(v, scope).is_some();
+                    match self.expr(v, scope) {
+                        Some(t) => match &val {
+                            None => val = Some(t),
+                            Some(e) => {
+                                if !compat(e.clone(), t) {
+                                    agree = false;
+                                }
+                            }
+                        },
+                        None => ok = false,
+                    }
                 }
-                ok.then_some(Map)
+                match (ok, val) {
+                    (false, _) => None,
+                    (true, Some(v)) if agree => Some(MapOf(Box::new(Str), Box::new(v))),
+                    _ => Some(Map),
+                }
             }
             ExprKind::Unary(op, inner) => {
                 let t = self.expr(inner, scope)?;
@@ -1204,6 +1223,7 @@ impl<'p, 'a> Ctx<'p, 'a> {
         let ret = match (name, arg_types.first()) {
             ("at", Some(Some(ListOf(t)))) => (**t).clone(),
             ("get", Some(Some(MapOf(_, v)))) => (**v).clone(),
+            ("keys", Some(Some(MapOf(k, _)))) => ListOf(k.clone()),
             _ => ret,
         };
         // A typed collection only takes values of its element type, so
