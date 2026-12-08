@@ -28,6 +28,18 @@ $ ./cl1c
 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
 ```
 
+## C and C++ sources in the project
+
+A project can carry its own C and C++ sources: `[native] sources` in
+`midad.toml` lists them, `cc` compiles the `.c` files and `c++` the `.cpp`
+ones at build time, and the objects are linked into the executable next to the
+generated C. The produced binary still links libc plus whatever the project
+itself asked for, and needs no compiler after the build, which is the same
+build-time-only dependency the C backend already had. The interpreted run builds
+the same objects into a shared object and loads it, because the program is
+already running. [FFI.md](FFI.md) is the whole flow, the manifest keys and every
+error message.
+
 ## What a native binary depends on
 
 The C backend produces a binary that links libc and nothing else. On this

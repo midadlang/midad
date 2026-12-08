@@ -249,6 +249,7 @@ is the only grant.
     main.md             the entry file: imports, routes, the exec block
     routes/health.md    handler functions, mounted by main.md
     lib/greeting.md     your own modules
+    native/adder.c      C and C++ the program calls through `extern`
     README.md           what the project is
 
 Files are `.md`. A program is any Markdown file whose frontmatter says
@@ -256,10 +257,11 @@ Files are `.md`. A program is any Markdown file whose frontmatter says
 and a plain Markdown note can sit in the same folder and the editor knows which
 is which. Both suffixes run.
 
-The folders are a convention, not a rule, and four names belong to it: `routes/`
+The folders are a convention, not a rule, and five names belong to it: `routes/`
 for handlers, `lib/` for your own code, `vendor/` for other people's libraries
 that `midad vendor` copied in, `tests/` for programs that check the project
-rather than serve it. An imported file outside those folders is a warning, not
+rather than serve it, and `native/` for the C and C++ sources `[native]` in
+`midad.toml` builds (see [FFI.md](FFI.md)). An imported file outside those folders is a warning, not
 an error:
 
     W007: imported module `store.md` is outside the conventional layout

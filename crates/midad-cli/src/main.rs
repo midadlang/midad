@@ -4,6 +4,7 @@ mod new;
 mod progress;
 #[cfg(all(feature = "native-handlers", unix))]
 mod native_routes;
+mod native_ffi;
 
 /// A build without `native-handlers` has no long native compile to draw a line
 /// for, so the progress line is not compiled in at all. The call sites stay as
@@ -1241,6 +1242,21 @@ fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdRep
         let Some(prog) = prog else {
             return bail(rep, "parse failed".to_string(), None, 1);
         };
+        // A project's own C and C++ sources are part of its build. They are
+        // read before the backend is chosen, so a manifest that names a file
+        // that is not there is reported as that, not as a linker error.
+        let root = sources
+            .files
+            .get(sources.entry)
+            .map(|f| project::root_of(&f.path))
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        let native = match midad_native::native_sources::NativeSources::load(&root) {
+            Ok(n) => n,
+            Err(e) => return bail(rep, format!("{e}"), None, 1),
+        };
+        // The symbols the program declares `extern`, so a link that cannot
+        // find one names the file that asked for it.
+        let declared = native_ffi::declared_symbols(sources);
         let backend = flags
             .iter()
             .position(|f| f == "--backend")
@@ -1252,7 +1268,7 @@ fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdRep
         }
         match backend {
             "c" => {
-                return match midad_native::c_backend::build_program_c(&prog, &out) {
+                return match midad_native::c_backend::build_program_c_native(&prog, &out, &native, &declared) {
                     Ok(()) => done(
                         rep,
                         "done",
@@ -1276,7 +1292,7 @@ fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdRep
                 // The C path is the measured-faster one, so it is the default
                 // when a C compiler is available. A construct it does not cover
                 // falls back to the Cranelift path, and the build says so.
-                match midad_native::c_backend::build_program_c(&prog, &out) {
+                match midad_native::c_backend::build_program_c_native(&prog, &out, &native, &declared) {
                     Ok(()) => {
                         return done(
                             rep,
@@ -1441,6 +1457,21 @@ fn run(sources: &'static Sources, flags: &[String], mut rep: Option<CmdReport>) 
             };
         }
     };
+    // A project that carries C or C++ sources has to have them in the process
+    // before the program starts: the interpreter resolves an `extern` symbol by
+    // name against the image, and the sources are what put it there.
+    match midad_native::native_sources::NativeSources::load(&root) {
+        Ok(native) if !native.sources.is_empty() => {
+            let progress = progress::Progress::start("compiling native sources");
+            let loaded = native_ffi::load(&native);
+            progress.finish();
+            if let Err(e) = loaded {
+                return bail(rep, format!("native sources: {e}"), None, 1);
+            }
+        }
+        Ok(_) => {}
+        Err(e) => return bail(rep, format!("{e}"), None, 1),
+    }
     let mut listen_override: Option<String> = None;
     let mut native_handlers: Option<bool> = None;
     let mut no_limit = false;

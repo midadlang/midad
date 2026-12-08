@@ -1,6 +1,7 @@
 //! The build entry points: write the C, compile it with `cc`, name the routes.
 use super::*;
 use super::analyze::*;
+use crate::native_sources::{missing_compiler, NativeSources};
 
 /// Emit the whole program as one C file, compile it with `cc -O2`, and leave the
 /// executable at `out`. Refuses (rather than miscompiles) anything outside the
@@ -34,31 +35,96 @@ pub fn build_program_c_flags(
     checks: bool,
     flags: &[String],
 ) -> Result<(), NativeError> {
+    build_program_c_project(program, out, checks, flags, &NativeSources::empty(), &[])
+}
+
+/// [`build_program_c`] for a project that carries C or C++ sources: the same
+/// checks, the same `MIDAD_C_CFLAGS`, plus the objects and libraries its
+/// `midad.toml` asks for.
+pub fn build_program_c_native(
+    program: &Program<'_>,
+    out: &str,
+    native: &NativeSources,
+    declared: &[(String, String)],
+) -> Result<(), NativeError> {
+    let checks = std::env::var_os("MIDAD_C_UNCHECKED").is_none();
+    build_program_c_project(program, out, checks, &extra_cflags(), native, declared)
+}
+
+/// The whole C backend for a project: the program's C, the C and C++ sources
+/// its `midad.toml` lists under `[native]`, and the libraries it asks the
+/// linker for, all in one executable.
+///
+/// `declared` is every symbol the program declares `extern`, with the file that
+/// declared it. It is only used to explain a link that failed: the linker knows
+/// the symbol is missing, and this is what turns that into the file to open.
+/// A link that succeeds is then checked against the same list, because a
+/// declaration nothing calls is not a link error and a program that says it
+/// calls a symbol has to be able to.
+pub fn build_program_c_project(
+    program: &Program<'_>,
+    out: &str,
+    checks: bool,
+    flags: &[String],
+    native: &NativeSources,
+    declared: &[(String, String)],
+) -> Result<(), NativeError> {
     crate::phase("emitting C");
     let source = emit_program_c(program, checks)?;
     let c_path = format!("{out}.c");
     std::fs::write(&c_path, &source).map_err(|e| NativeError::Backend(format!("write {c_path}: {e}")))?;
+    // The project's own C and C++ sources are compiled first, so a mistake in
+    // one of them is reported as that file's compiler error rather than as a
+    // missing symbol in the link.
+    let objects = native.compile()?;
+    // Only the C++ driver links the C++ runtime the objects need; `cc` is the
+    // driver for a project with no C++ in it, which is every build before this
+    // feature existed.
+    let linker = native.linker();
     // `db.*` loads SQLite with dlopen, which is its own library before glibc
     // 2.34. macOS and the BSDs keep dlopen in libc and have no `-ldl`.
     let mut cc_args: Vec<&str> = vec!["-O2", "-fno-math-errno", "-pthread"];
     if cfg!(target_os = "linux") {
         cc_args.push("-ldl");
     }
-    crate::phase("compiling with cc");
-    let status = std::process::Command::new("cc")
-        .args(&cc_args)
-        .args(flags)
-        .args([&c_path, "-o", out])
-        .status();
-    match status {
-        Ok(s) if s.success() => {
+    crate::phase(if linker == "c++" { "linking with c++" } else { "compiling with cc" });
+    let mut cmd = std::process::Command::new(linker);
+    cmd.args(&cc_args).args(flags);
+    if linker == "c++" {
+        // `c++` reads a `.c` file as C++, and the file this backend writes is
+        // C: without pinning the language, `_Thread_local` and a `void *` that
+        // becomes a `char *` are errors. `-x c` holds for the one source in
+        // this command; the objects after it are already compiled.
+        cmd.arg("-x").arg("c").arg(&c_path).arg("-x").arg("none");
+    } else {
+        cmd.arg(&c_path);
+    }
+    let output = cmd
+        .args(&objects)
+        .args(native.link_libs())
+        .args(["-o", out])
+        .output();
+    match output {
+        Ok(o) if o.status.success() => {
             if std::env::var_os("MIDAD_KEEP_C").is_none() {
                 let _ = std::fs::remove_file(&c_path);
             }
+            native.check_declared(std::path::Path::new(out), declared)?;
             Ok(())
         }
-        Ok(s) => Err(NativeError::Backend(format!("cc failed with {s}; kept {c_path}"))),
-        Err(e) => Err(NativeError::Backend(format!("run cc: {e}"))),
+        Ok(o) => {
+            let said = String::from_utf8_lossy(&o.stderr).to_string();
+            let why = native.explain_link_failure(&said, &objects, declared).unwrap_or_else(|| {
+                if said.trim().is_empty() {
+                    format!("{linker} failed with {}; kept {c_path}", o.status)
+                } else {
+                    format!("{linker} failed with {}; kept {c_path}\n{}", o.status, said.trim_end())
+                }
+            });
+            Err(NativeError::Backend(why))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(missing_compiler(linker, None)),
+        Err(e) => Err(NativeError::Backend(format!("run {linker}: {e}"))),
     }
 }
 
@@ -95,6 +161,7 @@ pub fn build_library_c(program: &Program<'_>, out: &str) -> Result<(), NativeErr
             Ok(())
         }
         Ok(s) => Err(NativeError::Backend(format!("cc failed with {s}; kept {c_path}"))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(missing_compiler("cc", None)),
         Err(e) => Err(NativeError::Backend(format!("run cc: {e}"))),
     }
 }

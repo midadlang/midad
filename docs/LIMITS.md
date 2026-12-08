@@ -48,7 +48,11 @@ A plain list, so you find the wall before you hit it. Nothing here is a plan;
 The C backend (`midad build --native-all`, the default when `cc` exists) covers a
 subset and refuses the rest by name rather than miscompiling it:
 
-- FFI
+- the `native:NAME` bridge, which the interpreter loads with `dlopen` and a
+  compiled binary has no way to load at run time. C and C++ through an
+  `extern "C" fn` declaration and `[native]` in `midad.toml` are a different
+  thing and do build on the C backend (see [FFI.md](FFI.md)); Cranelift refuses
+  them by name and points at `--backend c`
 - a route written with an inline body (a route answered by a named handler does
   compile; see "A native build cannot serve HTTP" below)
 - `read_file` and the other blocking builtins
