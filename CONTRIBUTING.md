@@ -76,6 +76,20 @@ Two traps, both hit in one night:
   conclude a merge failed from it: the pull request page and the commit list on
   `main` are what settle it.
 
+## Working in more than one worktree
+
+Two worktrees that share a `CARGO_TARGET_DIR` will serve each other stale
+artifacts when their `midad-core` types differ, which they do whenever one of
+them changes `Type`. The tree then looks broken: `midad-native` reports moves out
+of a shared reference, in code you did not touch, and the compiler is describing
+the other worktree's `midad-core`.
+
+Either give each worktree its own target directory, which is cargo's default, or
+keep the shared cache and `touch crates/midad-core/src/ast.rs` in the worktree
+you are building. Cargo recompiles `midad-core` and the errors go away.
+
+Do not "fix" the reported moves. They are not in the source you are looking at.
+
 ## Start here
 
 Nothing on this list needs a meeting, and none of it needs the whole language in
