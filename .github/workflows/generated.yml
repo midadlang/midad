@@ -95,10 +95,14 @@ jobs:
             echo "pull request #$open already covers this branch"
             exit 0
           done
-          gh pr create --repo "$REPO" --base main --head "$branch" \
-            --title "chore: the generated pages, from ${SHA:0:7}" \
-            --body "Opened by the generated-pages job, .github/workflows/generated.yml, on a push to main. It is the generator's output, not an edit: bench/score.py and bench/readiness.py wrote these three files because a merge moved a number they count.
+          body=$(cat <<'BODY'
+          Opened by the generated-pages job, .github/workflows/generated.yml, on a push to main. It is the generator's output, not an edit: bench/score.py and bench/readiness.py wrote these three files because a merge moved a number they count.
 
           No step in that workflow approves a pull request, including this one; it only opens it and arms auto-merge. The merge still has to satisfy the required checks on main, which is what protects main.
+          BODY
+          )
+          gh pr create --repo "$REPO" --base main --head "$branch" \
+            --title "chore: the generated pages, from ${SHA:0:7}" \
+            --body "$body"
           gh pr merge --repo "$REPO" --auto --squash "$branch" \
             || echo "::warning title=auto-merge is off::the pull request was opened but could not be armed for auto-merge; merge it by hand or enable auto-merge in the repository settings"
