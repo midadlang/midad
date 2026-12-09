@@ -28,6 +28,81 @@ $ ./cl1c
 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
 ```
 
+## Calling C: `extern "C"`
+
+A `fn` block takes an `extern "C"` declaration for a function the build links
+into the program:
+
+    ```fn
+    extern "C" fn add(a: number, b: number): number;
+    extern "C" fn scale(v: number, by: number): number as "mx_scale";
+    ```
+
+The name before `as` is what the program calls; the name in quotes is the C
+symbol, and it is the one the object file exports. Without `as` the two are the
+same. The declaration is the only source of symbols: the build compiles and
+links the `.c`/`.cpp` sources named in `midad.toml`, and a symbol the program
+declares but nothing defines is a build error that names it. C++ arrives through
+`extern "C"` wrappers in the `.cpp` file, so the symbol emitted is always a C
+name; a C++ class ABI is not what a declaration reaches.
+
+The `ffi` grant is keyed by the symbol, not by the name the program calls:
+
+    permissions:
+      ffi: ["mx_add", "mx_scale"]
+
+### What crosses
+
+| midad     | C                          |
+|-----------|----------------------------|
+| `number`  | `long` (64-bit integer)    |
+| `float`   | `double`                   |
+| `boolean` | `int`, `0` or `1`          |
+
+A return value may also be nothing (declare no `: type`). A boolean comes back
+as a C `int` and is read as a 32-bit value before it is normalised, so a callee
+that leaves the top half of the register set cannot turn `true` into `false`.
+
+Nothing else crosses. A `string` in an extern signature is refused at check time
+with E0306, because a midad string is a reference-counted object, not a
+`char *`, and there is no conversion in either direction yet. A list, a map, an
+option and a result have no C shape at all and are refused the same way.
+
+**The ownership rule, written before the conversion exists**, so the first
+implementation cannot quietly choose the other one: a returned `const char *`
+is copied into a midad string before the call returns, and midad never frees it
+(the callee owns it, and the callee decides its lifetime); a string passed in is
+a NUL-terminated copy that lives for the call only, and the callee must not keep
+the pointer. When strings cross, this paragraph is what the test pins.
+
+### Which path calls it
+
+- **Interpreter:** the symbol is resolved against the process image, because the
+  build loads its objects with `RTLD_GLOBAL`. A program run interpreted
+  therefore needs the symbol to be in the global scope; `midad run` does not
+  link anything itself, so a linked symbol resolves only where something else
+  put it in scope.
+- **C backend:** emits the prototype (`extern long mx_add(long, long);`) and a
+  direct call. This is the route a shipped binary takes.
+- **Cranelift:** refuses the program by name, saying it declares an `extern "C"`
+  function and should be built with `--backend c`. It has no call path for a
+  linked symbol yet, and a refusal is better than a call to nothing.
+
+`auto` picks the C backend when a C compiler is present, so a program with an
+extern builds and runs without naming a backend.
+
+### Tests that hold it
+
+- `crates/midad-core/tests/runtime.rs` calls `labs` and `isdigit` through the
+  interpreter, which is the linked-symbol resolution path.
+- `crates/midad-native/tests/four_paths.rs` runs the same program on the
+  interpreter and the C backend and compares the bytes, and asserts the
+  Cranelift refusal names both the declaration and `--backend c`.
+- `crates/midad-native/tests/c_backend.rs` pins the prototype shapes: a
+  `number` crosses as `long`, a `boolean` as `int`.
+- `crates/midad-core/tests/error_codes.rs` pins E0306 in both directions, a
+  string argument and a string return.
+
 ## C and C++ sources in the project
 
 A project can carry its own C and C++ sources: `[native] sources` in

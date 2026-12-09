@@ -77,6 +77,40 @@ fn run_bin(path: &std::path::Path) -> Result<String, String> {
     }
 }
 
+/// An `extern "C"` declaration is a symbol the build links in: the interpreter
+/// finds it in the process image and the C backend calls it directly, so both
+/// must print the same bytes. Cranelift has no call path for a linked symbol,
+/// which is why this comparison allows it to refuse.
+#[test]
+fn an_extern_declaration_agrees_on_the_interpreter_and_c() {
+    // `labs` is `long(long)` in the C library, the same width a midad `number`
+    // crosses as, so the emitted prototype agrees with the linked one.
+    let text = "---\nmidad: \"0.1\"\nmodule: t\npermissions:\n  ffi: [\"labs\"]\n---\n```fn\nextern \"C\" fn labs(n: number): number;\n```\n```exec\nprint(str(labs(-7)));\nprint(str(labs(9)));\n```\n";
+    agree_source("extern", text.to_string(), true);
+}
+
+/// The refusal has to say which declaration and which backend to use, or a user
+/// is left with a native build that quietly cannot call their function.
+#[test]
+fn cranelift_refuses_an_extern_by_name() {
+    let src: &'static str = Box::leak(
+        "---\nmidad: \"0.1\"\nmodule: t\npermissions:\n  ffi: [\"labs\"]\n---\n```fn\nextern \"C\" fn labs(n: number): number;\n```\n```exec\nprint(str(labs(-7)));\n```\n"
+            .to_string()
+            .into_boxed_str(),
+    );
+    let (p, d) = midad_core::analyze(src);
+    assert!(d.iter().all(|x| x.is_warning()), "{d:?}");
+    let p = p.expect("program");
+    let out = tmp("extern-refuse").join("prog");
+    match midad_native::build_program_executable(&p, out.to_str().expect("utf-8")) {
+        Err(midad_native::NativeError::Unsupported(msg)) => {
+            assert!(msg.contains("--backend c"), "the refusal must point at the backend that can call it: {msg}");
+            assert!(msg.contains("labs"), "the refusal must name the declaration: {msg}");
+        }
+        other => panic!("expected a refusal by name, got {other:?}"),
+    }
+}
+
 fn agree(label: &str, body: &str) {
     agree_inner(label, body, false);
 }
