@@ -1216,6 +1216,60 @@ static long mx_double_to_long(double d) {
   return (long)d;
 }
 
+/* `abs`, `min` and `max` keep the type they were given. The int form of `abs`
+   refuses the one value with no positive counterpart, the way `-` refuses
+   overflow. `min`/`max` compare with `<` and `>` so a NaN loses the comparison
+   here exactly as it does in the interpreter's `if x < y`. */
+static long mx_abs_long(long v) {
+  if (v == LONG_MIN) mx_trap("integer overflow");
+  return v < 0 ? -v : v;
+}
+
+static double mx_abs_double(double v) { return v < 0 ? -v : v; }
+
+static long mx_min_long(long a, long b) { return a < b ? a : b; }
+static long mx_max_long(long a, long b) { return a > b ? a : b; }
+static double mx_min_double(double a, double b) { return a < b ? a : b; }
+static double mx_max_double(double a, double b) { return a > b ? a : b; }
+
+/* `round`, `floor` and `ceil` answer a whole number. A value that cannot be one
+   (not finite, or outside the i64 range) is refused with the words `int` uses,
+   rather than wrapped into a plausible-looking id or amount. */
+static long mx_whole(double d, const char *name) {
+  if (!(d == d) || d - d != 0) {
+    char buf[64];
+    snprintf(buf, sizeof buf, "%s: cannot convert to int", name);
+    mx_trap(buf);
+  }
+  if (d >= 9223372036854775808.0 || d < -9223372036854775808.0) {
+    char buf[64];
+    snprintf(buf, sizeof buf, "%s: out of range", name);
+    mx_trap(buf);
+  }
+  return (long)d;
+}
+
+/* Truncation, then the one step it takes to reach the floor or the ceiling, and
+   half away from zero for `round`, which is what Rust's `f64::round` does. The
+   cast is safe: `mx_whole` has already refused every value outside the range. */
+static long mx_floor_long(double d) {
+  long t = mx_whole(d, "`floor`");
+  return (double)t > d ? t - 1 : t;
+}
+
+static long mx_ceil_long(double d) {
+  long t = mx_whole(d, "`ceil`");
+  return (double)t < d ? t + 1 : t;
+}
+
+static long mx_round_long(double d) {
+  long t = mx_whole(d, "`round`");
+  double frac = d - (double)t;
+  if (frac >= 0.5) return t + 1;
+  if (frac <= -0.5) return t - 1;
+  return t;
+}
+
 static MxVal mx_some_of(MxVal v) { return mx_some(v); }
 
 static MxVal mx_parse_long_opt(MxStr *s) {
@@ -2156,6 +2210,29 @@ static MxStr *mx_join(MxList *l, MxStr *sep) {
   buf[total] = 0;
   out->len = total;
   return out;
+}
+
+/* `ends_with(s, p)`: a byte suffix test, the other half of `starts_with`. */
+static long mx_ends_with(MxStr *s, MxStr *p) {
+  if (p->len > s->len) return 0;
+  return memcmp(s->p + s->len - p->len, p->p, (size_t)p->len) == 0;
+}
+
+/* `lines(s)`: one element per line, the `\r` of a CRLF file taken off, and no
+   empty last line for text that ends in a newline. An empty string has no
+   lines. The interpreter asks `str::lines`, which does exactly this. */
+static MxList *mx_lines(MxStr *s) {
+  MxList *l = mx_list_new();
+  long start = 0;
+  while (start < s->len) {
+    long end = start;
+    while (end < s->len && s->p[end] != '\n') end++;
+    long stop = end;
+    if (stop > start && s->p[stop - 1] == '\r') stop--;
+    mx_push(l, mx_str(mx_str_new(s->p + start, stop - start)));
+    start = end + 1;
+  }
+  return l;
 }
 
 /* Unicode White_Space: the set Rust's str::trim strips, which is what the

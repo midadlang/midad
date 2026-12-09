@@ -128,10 +128,10 @@ pub struct Program<'a> {
 const BUILTINS: &[&str] = &[
     "print", "str", "len", "int", "float", "type_of",
     "split", "join", "upper", "lower", "replace", "trim", "chars",
-    "contains", "starts_with", "ends_with",
+    "contains", "starts_with", "ends_with", "lines",
     "at", "get", "keys", "has",
-    "json.stringify", "json.parse", "json.get",
-    "abs", "min", "max", "idiv", "respond",
+    "json.stringify", "json.parse",
+    "abs", "min", "max", "round", "floor", "ceil", "idiv", "respond",
 ];
 
 /// Calls the tree walker runs in place when their first argument is a bare
