@@ -232,6 +232,8 @@ is used as a number or a string.
 - `sort(x: list) -> void` Sorts the list in place; the call answers nothing.
 - `starts_with(x: string, y: string) -> boolean` Whether a string starts with a prefix.
 - `ends_with(x: string, y: string) -> boolean` Whether a string ends with a suffix.
+- `url_encode(x: string) -> string` Percent-encodes a string for a query string: the unreserved set passes through and every other byte of the UTF-8 form becomes `%XX`, uppercase.
+- `url_decode(x: string) -> string` The inverse, reading `+` as a space; a `%` without two hex digits and escapes that are not valid UTF-8 stop the program.
 - `db.open(x: string) -> number` Opens a SQLite database and answers a connection. Needs `db`.
 - `db.close(x: number) -> any` Closes a connection.
 - `db.query(x: number, y: string, z: list) -> list` Runs a query with bound parameters and answers a list of row maps, at most 10,000.

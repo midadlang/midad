@@ -15,11 +15,11 @@ if these rows disagree with it.
 
 | measured | count |
 | --- | ---: |
-| builtins in the table | 83 |
-| C builds | 65 |
+| builtins in the table | 85 |
+| C builds | 67 |
 | C refuses by name | 14 |
 | C refuses, Cranelift builds (the documented fallback) | 4 |
-| Cranelift builds | 49 |
+| Cranelift builds | 51 |
 | Cranelift refuses by name | 34 |
 | cells that are a probe error rather than an answer | 0 |
 
@@ -127,6 +127,8 @@ call site. `none` means no grant is needed in any backend.
 | `unwrap_or` | ok | yes | yes | none |
 | `upload` | ok | no, refused | no, refused | `fs_write`, run-time path check; the part handle is live only inside the request that carried it |
 | `upper` | ok | yes | no in C, Cranelift yes | none |
+| `url_decode` | ok | yes | yes | none |
+| `url_encode` | ok | yes | yes | none |
 | `write_file` | ok | yes | yes | `fs_write`, run-time path check |
 
 ## Limits of this table

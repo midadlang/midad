@@ -2234,6 +2234,67 @@ static MxList *mx_lines(MxStr *s) {
   }
   return l;
 }
+/* `url_encode(s)`: the unreserved set (A-Z a-z 0-9 - _ . ~) passes through and
+   every other byte of the UTF-8 form becomes %XX, uppercase, which is what a
+   query string or a path segment expects. */
+static MxStr *mx_url_encode(MxStr *s) {
+  static const char *hex = "0123456789ABCDEF";
+  char *out = mx_alloc((size_t)s->len * 3 + 1);
+  long n = 0;
+  for (long i = 0; i < s->len; i++) {
+    unsigned char c = (unsigned char)s->p[i];
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+        c == '-' || c == '_' || c == '.' || c == '~') {
+      out[n++] = (char)c;
+    } else {
+      out[n++] = '%';
+      out[n++] = hex[c >> 4];
+      out[n++] = hex[c & 15];
+    }
+  }
+  MxStr *r = mx_str_new(out, n);
+  mx_free(out);
+  return r;
+}
+/* One hex digit, or -1. */
+static int mx_hexval(int c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+/* `url_decode(s)`: the inverse of mx_url_encode, and `+` reads as a space
+   because that is what a query string means by it. A `%` without two hex digits
+   and a run of escapes that is not valid UTF-8 both stop the program, which is
+   what the interpreter does with the same input. */
+static MxStr *mx_url_decode(MxStr *s) {
+  char *out = mx_alloc((size_t)s->len + 1);
+  long n = 0;
+  for (long i = 0; i < s->len; i++) {
+    unsigned char c = (unsigned char)s->p[i];
+    if (c == '%') {
+      int hi = i + 2 < s->len ? mx_hexval((unsigned char)s->p[i + 1]) : -1;
+      int lo = i + 2 < s->len ? mx_hexval((unsigned char)s->p[i + 2]) : -1;
+      if (hi < 0 || lo < 0) {
+        mx_free(out);
+        mx_trap("`url_decode`: a `%` needs two hex digits");
+      }
+      out[n++] = (char)((hi << 4) | lo);
+      i += 2;
+    } else if (c == '+') {
+      out[n++] = ' ';
+    } else {
+      out[n++] = (char)c;
+    }
+  }
+  if (!mx_utf8_valid(out, n)) {
+    mx_free(out);
+    mx_trap("`url_decode`: the escapes are not valid UTF-8");
+  }
+  MxStr *r = mx_str_new(out, n);
+  mx_free(out);
+  return r;
+}
 
 /* Unicode White_Space: the set Rust's str::trim strips, which is what the
    interpreter trims. */

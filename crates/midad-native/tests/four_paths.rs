@@ -459,6 +459,22 @@ fn ends_with_and_lines_agree_on_every_path() {
     );
 }
 
+/// `url_encode` and `url_decode`: percent-encoding for a query string, and the
+/// inverse that reads `+` as a space. The vectors cover the unreserved set, the
+/// three bytes that mean something in a query, a multi-byte character, the empty
+/// string, and `%2B` (an encoded plus, which must not come back as a space).
+#[test]
+fn url_encode_and_decode_agree_on_every_path() {
+    agree(
+        "url_encode",
+        "print(url_encode(\"a b&c=d/\u{e9}\"));\nprint(url_encode(\"AZaz09-_.~\"));\nprint(\"[\" + url_encode(\"\") + \"]\");\nprint(url_encode(\"?a=1&b=2\"));",
+    );
+    agree(
+        "url_decode",
+        "print(\"[\" + url_decode(\"a+b%20c\") + \"]\");\nprint(\"[\" + url_decode(\"%2B%20\") + \"]\");\nprint(url_decode(\"a%20b%26c%3Dd%2F%C3%A9\"));\nprint(\"[\" + url_decode(\"\") + \"]\");",
+    );
+}
+
 /// The number helpers. `abs` keeps the type it was given, `min`/`max` answer
 /// the smaller or larger of two of one type, and the three rounding calls
 /// answer a whole number, so each of those has to agree with the interpreter

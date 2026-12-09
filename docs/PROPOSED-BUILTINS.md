@@ -8,22 +8,6 @@ today, so a program can be written now and the list can be decided later.
 The requests come from a field report after two days of building a four-service
 app on 0.4.0 (#50).
 
-## `url_encode(s: string): string`
-
-**What it would do.** Percent-encode a string for use in a query string or a
-path segment: space becomes `%20`, `&` becomes `%26`, and everything outside the
-unreserved set is escaped.
-
-**Why a program needs it.** Every call to another service with a query string
-needs it: `"/food?q=" + url_encode(term)`. Without it, a search term with a
-space or an `&` builds a URL that means something else, and the failure is
-silent on the calling side.
-
-**Today.** The query is built by hand, or the read is turned into a `http_post`
-with a JSON body, which is what the field report did for three endpoints. A
-program that must do it in midad can encode by hand over `chars(s)` and a table,
-which is a page of code nobody wants twice.
-
 ## `sort` is not missing; a sorted copy is
 
 Worth recording because it was reported as missing: `sort(xs)` exists and sorts
@@ -44,6 +28,9 @@ widened, because the language has no implicit numeric conversion.
 
 `ends_with` and `lines` (Dec 9): the other half of `starts_with`, and the other
 half of `split` with the `\r` of a CRLF file already off.
+
+`url_encode` and `url_decode` (Dec 9): percent-encoding for a query string, and
+the inverse with `+` read as a space.
 
 ## Not on this list
 
