@@ -284,8 +284,8 @@ impl<'x, 'a> BP<'x, 'a> {
         let ident = |name: &'a str| Expr { kind: ExprKind::Ident(name), span };
         let int = |v: i64| Expr { kind: ExprKind::Int(v), span };
 
-        let init_idx = Stmt::Let { name: idx, expr: int(0), mutable: true, span };
-        let init_lst = Stmt::Let { name: lst, expr: list, mutable: false, span };
+        let init_idx = Stmt::Let { name: idx, expr: int(0), mutable: true, span, ty: None };
+        let init_lst = Stmt::Let { name: lst, expr: list, mutable: false, span, ty: None };
         let cond = Expr {
             kind: ExprKind::Binary(BinOp::Lt, Box::new(ident(idx)), Box::new(Expr { kind: ExprKind::Call("len", vec![ident(lst)]), span })),
             span,
@@ -295,6 +295,7 @@ impl<'x, 'a> BP<'x, 'a> {
             expr: Expr { kind: ExprKind::Call("at", vec![ident(lst), ident(idx)]), span },
             mutable: true,
             span,
+            ty: None,
         };
         let bump = Stmt::Set {
             name: idx,

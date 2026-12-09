@@ -76,6 +76,20 @@ Two traps, both hit in one night:
   conclude a merge failed from it: the pull request page and the commit list on
   `main` are what settle it.
 
+## Working in more than one worktree
+
+Two worktrees that share a `CARGO_TARGET_DIR` will serve each other stale
+artifacts when their `midad-core` types differ, which they do whenever one of
+them changes `Type`. The tree then looks broken: `midad-native` reports moves out
+of a shared reference, in code you did not touch, and the compiler is describing
+the other worktree's `midad-core`.
+
+Either give each worktree its own target directory, which is cargo's default, or
+keep the shared cache and `touch crates/midad-core/src/ast.rs` in the worktree
+you are building. Cargo recompiles `midad-core` and the errors go away.
+
+Do not "fix" the reported moves. They are not in the source you are looking at.
+
 ## Start here
 
 Nothing on this list needs a meeting, and none of it needs the whole language in
@@ -89,7 +103,7 @@ worked out the shape of; this is the kind of work behind them.
 | A limit that is out of date | `docs/LIMITS.md` is meant to be honest. An entry that is no longer true is a docs bug, and the fix names the code that made it untrue. |
 | A diagnostic with no fix | `midad explain CODE` prints what the code means and what to do about it. A code whose second half is thin is a small, self-contained change; `docs/DIAGNOSTICS.md` is generated from it. |
 | A page in the web library | `docs/web/` is ten pages on the server framework, and the build runs every example on them. A page that is missing a case you hit is a page worth adding. |
-| A case for the fuzzers | `crates/midad-core/tests/fuzz_structured.rs` and its neighbours take inputs and assert the parser and interpreter do not panic. A shape that used to break is a case that stays. |
+| A case for the fuzzers | `crates/midad-core/tests/fuzz_structured.rs` and its neighbours take inputs and assert the parser and interpreter do not panic. `fuzz/` generates whole programs from the grammar and runs them in a child process, so a panic, a hang and a signal are all findings ([docs/FUZZING.md](docs/FUZZING.md)). A shape that used to break is a case that stays. |
 
 Two things make a first pull request easy to land: it changes one thing, and it
 says which file it changed and why. The four commands under "Build and test" run

@@ -1,0 +1,73 @@
+name: fuzz
+
+# A bounded fuzz pass over the parser, the checker, the formatter, the project
+# loader and the interpreter, on generated programs. A panic, a hang or a signal
+# fails the job unless its signature is listed in
+# fuzz/known-defects.txt, so a fixed defect cannot regress quietly
+# and an open one does not block every pull request.
+#
+# Bounded by case count, so the same cases run on every machine. The count on a
+# pull request is the one that fits the job's clock: 8,000 cases plus a cold
+# build outran a twenty-minute job, and the nightly run carries the volume.
+on:
+  pull_request:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+jobs:
+  short:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: fuzz
+        run: cargo run --manifest-path fuzz/Cargo.toml -- run --cases 2000 --seed 1 --quiet --out fuzz/target/fuzz
+      - name: keep what crashed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings
+          path: fuzz/target/fuzz
+          if-no-files-found: ignore
+
+  backends:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: cranelift
+        run: cargo run --manifest-path fuzz/Cargo.toml -- run --stages parse,check,jit --cases 2000 --seed 3 --quiet --out fuzz/target/fuzz-jit
+      - name: c backend
+        run: cargo run --manifest-path fuzz/Cargo.toml -- run --stages parse,check,native --cases 200 --seed 3 --quiet --out fuzz/target/fuzz-c
+      - name: keep what crashed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings-backends
+          path: fuzz/target/fuzz-*
+          if-no-files-found: ignore
+
+  long:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: fuzz
+        run: cargo run --manifest-path fuzz/Cargo.toml -- run --cases 8000 --seed 2 --quiet --out fuzz/target/fuzz
+      - name: keep what crashed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings-long
+          path: fuzz/target/fuzz
+          if-no-files-found: ignore

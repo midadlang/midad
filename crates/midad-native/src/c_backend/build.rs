@@ -218,9 +218,9 @@ fn emit_c(program: &Program<'_>, checks: bool, lib: bool) -> Result<String, Nati
     for f in &program.functions {
         let mut params = Vec::new();
         for p in &f.params {
-            params.push(ty_of_ast(p.1).ok_or_else(|| refuse(&format!("parameter type of `{}`", f.name)))?);
+            params.push(ty_of_ast(p.1.clone()).ok_or_else(|| refuse(&format!("parameter type of `{}`", f.name)))?);
         }
-        let ret = match f.ret {
+        let ret = match f.ret.clone() {
             midad_core::ast::Type::Void => None,
             t => Some(ty_of_ast(t).ok_or_else(|| refuse(&format!("return type of `{}`", f.name)))?),
         };
@@ -260,7 +260,7 @@ fn emit_c(program: &Program<'_>, checks: bool, lib: bool) -> Result<String, Nati
     }
     let mut states: HashMap<&str, Cty> = HashMap::new();
     for st in &program.states {
-        let t = ty_of_ast(st.ty)
+        let t = ty_of_ast(st.ty.clone())
             .ok_or_else(|| refuse(&format!("the type of state `{}`", st.name)))?;
         states.insert(st.name, t);
     }
@@ -435,11 +435,11 @@ fn emit_c(program: &Program<'_>, checks: bool, lib: bool) -> Result<String, Nati
     // compiler needs their prototype and nothing else. The symbol emitted is
     // the C name, which is what the linked object exports.
     for n in &program.natives {
-        let ps: Vec<String> = n.params.iter().enumerate().map(|(i, t)| format!("{} a{i}", extern_cty(*t))).collect();
+        let ps: Vec<String> = n.params.iter().enumerate().map(|(i, t)| format!("{} a{i}", extern_cty(t.clone()))).collect();
         let _ = writeln!(
             em.out,
             "extern {} {}({});",
-            extern_cty(n.ret),
+            extern_cty(n.ret.clone()),
             n.symbol,
             if ps.is_empty() { "void".to_string() } else { ps.join(", ") }
         );

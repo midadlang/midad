@@ -485,7 +485,7 @@ fn fn_ret_ty<'s>(f: &FunctionBlock<'s>, params: &[Ty], rets: &RetMap<'s>) -> Opt
     if f.ret == Type::Res {
         return infer_ctor_payload(f, params, rets, "Ok").and_then(res_ty_of).map(Some);
     }
-    Ty::of(f.ret).map(Some)
+    Ty::of(f.ret.clone()).map(Some)
 }
 
 /// Infer the Ok payload of a `result`-typed parameter. Sources, all of
@@ -514,7 +514,7 @@ fn infer_payload_param<'s>(
     let mut names = vec![name.to_string()];
     names.extend(bindings);
     let mut found = Vec::new();
-    pin_stmts(&f.body, &names, f.ret, env, rets, &mut found, false);
+    pin_stmts(&f.body, &names, f.ret.clone(), env, rets, &mut found, false);
     let first = *found.first()?;
     if !found.iter().all(|t| *t == first) {
         return None;
@@ -541,7 +541,7 @@ fn infer_param_err<'s>(
         return Some(Ty::Str);
     }
     let mut found = Vec::new();
-    pin_stmts(&f.body, &bindings, f.ret, env, rets, &mut found, true);
+    pin_stmts(&f.body, &bindings, f.ret.clone(), env, rets, &mut found, true);
     let first = match found.first() {
         Some(t) => *t,
         None => return Some(Ty::Str),
@@ -689,7 +689,7 @@ fn pin_stmts(
             Stmt::Return { expr: Some(e), .. } => {
                 if let ExprKind::Ident(n) = &e.kind {
                     if names.iter().any(|m| m == n) {
-                        if let Some(t @ (Ty::Int | Ty::Float | Ty::Str | Ty::Bool)) = Ty::of(ret) {
+                        if let Some(t @ (Ty::Int | Ty::Float | Ty::Str | Ty::Bool)) = Ty::of(ret.clone()) {
                             out.push(t);
                         }
                     }
@@ -698,17 +698,17 @@ fn pin_stmts(
             }
             Stmt::If { cond, then, els, .. } => {
                 pin_expr(cond, names, env, rets, out, for_err);
-                pin_stmts(then, names, ret, env, rets, out, for_err);
-                pin_stmts(els, names, ret, env, rets, out, for_err);
+                pin_stmts(then, names, ret.clone(), env, rets, out, for_err);
+                pin_stmts(els, names, ret.clone(), env, rets, out, for_err);
             }
             Stmt::IfLet { expr, then, els, .. } => {
                 pin_expr(expr, names, env, rets, out, for_err);
-                pin_stmts(then, names, ret, env, rets, out, for_err);
-                pin_stmts(els, names, ret, env, rets, out, for_err);
+                pin_stmts(then, names, ret.clone(), env, rets, out, for_err);
+                pin_stmts(els, names, ret.clone(), env, rets, out, for_err);
             }
             Stmt::While { cond, body, .. } => {
                 pin_expr(cond, names, env, rets, out, for_err);
-                pin_stmts(body, names, ret, env, rets, out, for_err);
+                pin_stmts(body, names, ret.clone(), env, rets, out, for_err);
             }
             _ => {}
         }
@@ -948,7 +948,7 @@ fn resolve_params<'s>(
     f: &FunctionBlock<'s>,
     rets: &RetMap<'s>,
 ) -> Option<(Vec<Ty>, Vec<Ty>)> {
-    let mut out: Vec<Option<Ty>> = f.params.iter().map(|(_, t)| Ty::of(*t)).collect();
+    let mut out: Vec<Option<Ty>> = f.params.iter().map(|(_, t)| Ty::of(t.clone())).collect();
     // scalar params known so far feed default-type inference
     let env: HashMap<&str, Ty> = f
         .params
@@ -1066,7 +1066,7 @@ impl V {
 /// True when a function is inside the statically typed scalar subset,
 /// ignoring cross-function inference (a conservative single-function check).
 pub fn is_native_subset(f: &FunctionBlock<'_>) -> bool {
-    let ps: Vec<Ty> = f.params.iter().filter_map(|(_, t)| Ty::of(*t)).collect();
+    let ps: Vec<Ty> = f.params.iter().filter_map(|(_, t)| Ty::of(t.clone())).collect();
     ps.len() == f.params.len() && fn_ret_ty(f, &ps, &HashMap::new()).is_some()
 }
 
@@ -1168,6 +1168,13 @@ struct Helpers {
     empty: FuncId,
     read_file: FuncId,
     write_file: FuncId,
+    db_open: FuncId,
+    db_close: FuncId,
+    db_exec: FuncId,
+    db_exec_args: FuncId,
+    db_begin: FuncId,
+    db_commit: FuncId,
+    db_rollback: FuncId,
     http_get: FuncId,
     http_post: FuncId,
     json_get: FuncId,
@@ -1825,6 +1832,13 @@ pub fn compile(program: &Program<'_>) -> Result<Jit, NativeError> {
     jb.symbol("midad_rt_str_decref", midad_rt::midad_rt_str_decref as *const u8);
     jb.symbol("midad_rt_empty", midad_rt::midad_rt_empty as *const u8);
     jb.symbol("midad_rt_read_file", midad_rt::midad_rt_read_file as *const u8);
+    jb.symbol("midad_rt_db_open", midad_rt::midad_rt_db_open as *const u8);
+    jb.symbol("midad_rt_db_close", midad_rt::midad_rt_db_close as *const u8);
+    jb.symbol("midad_rt_db_exec", midad_rt::midad_rt_db_exec as *const u8);
+    jb.symbol("midad_rt_db_exec_args", midad_rt::midad_rt_db_exec_args as *const u8);
+    jb.symbol("midad_rt_db_begin", midad_rt::midad_rt_db_begin as *const u8);
+    jb.symbol("midad_rt_db_commit", midad_rt::midad_rt_db_commit as *const u8);
+    jb.symbol("midad_rt_db_rollback", midad_rt::midad_rt_db_rollback as *const u8);
     jb.symbol("midad_rt_write_file", midad_rt::midad_rt_write_file as *const u8);
     jb.symbol("midad_rt_http_get", midad_rt::midad_rt_http_get as *const u8);
     jb.symbol("midad_rt_http_post", midad_rt::midad_rt_http_post as *const u8);
@@ -2200,6 +2214,33 @@ fn compile_into<M: Module>(
         let json_get = module
             .declare_function("midad_rt_json_get", Linkage::Import, &two)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let mut four = Signature::new(CallConv::SystemV);
+        four.params.push(AbiParam::new(types::I64));
+        four.params.push(AbiParam::new(types::I64));
+        four.params.push(AbiParam::new(types::I64));
+        four.params.push(AbiParam::new(types::I64));
+        four.returns.push(AbiParam::new(types::I64));
+        let db_open = module
+            .declare_function("midad_rt_db_open", Linkage::Import, &one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let db_close = module
+            .declare_function("midad_rt_db_close", Linkage::Import, &void_one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let db_exec = module
+            .declare_function("midad_rt_db_exec", Linkage::Import, &four)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let db_exec_args = module
+            .declare_function("midad_rt_db_exec_args", Linkage::Import, &four)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let db_begin = module
+            .declare_function("midad_rt_db_begin", Linkage::Import, &void_one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let db_commit = module
+            .declare_function("midad_rt_db_commit", Linkage::Import, &void_one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let db_rollback = module
+            .declare_function("midad_rt_db_rollback", Linkage::Import, &void_one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
         let mut noarg_void = Signature::new(CallConv::SystemV);
         noarg_void.params.clear();
         let div_zero = module
@@ -2492,7 +2533,7 @@ fn compile_into<M: Module>(
         let res_decref = module
             .declare_function("midad_rt_res_decref", Linkage::Import, &void_one)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
-        Helpers { concat, strlen, streq, str_cmp, int_to_str, float_to_str, buf_new, buf_put, buf_put_escaped, buf_done, bool_to_str, json_float, json_string, json_list_int, json_list_float, json_list_str, json_map_s, json_map_str, json_opt_str, json_opt_int, json_opt_float, json_opt_bool, json_res_str, json_res_int, json_res_float, json_res_bool, incref, decref, empty, read_file, write_file, http_get, http_post, json_get, div_zero, depth_enter, depth_leave, overflow, opt_none, opt_is_some, opt_unwrap_or, box_i64, box_value, opt_unwrap_or_i64, list_new, list_push, list_set, list_len, list_at, list_at_or, split, join, starts_with, ends_with, lines, url_encode, url_decode, contains, trim, upper, lower, replace, substr, chars, abs_i64, abs_f64, min_i64, max_i64, min_f64, max_f64, round_i64, floor_i64, ceil_i64, sha256_hex, hmac_sha256_hex, str_list_decref, map_keys, map_new, map_put, map_del, map_get, map_get_opt, map_has, map_len, map_decref, map_decref_str, res_ok_i64, res_ok_str, res_err, res_err_scalar, res_err_list, res_err_map, res_err_opt, res_is_err, res_payload, res_unwrap_or_i64, res_unwrap_or_str, res_decref, print_i64, print_f64, print_bool, print_str, print_list, print_f64_list, print_map, parse_int, float_to_int, float_fixed }
+        Helpers { concat, strlen, streq, str_cmp, int_to_str, float_to_str, buf_new, buf_put, buf_put_escaped, buf_done, bool_to_str, json_float, json_string, json_list_int, json_list_float, json_list_str, json_map_s, json_map_str, json_opt_str, json_opt_int, json_opt_float, json_opt_bool, json_res_str, json_res_int, json_res_float, json_res_bool, incref, decref, empty, read_file, write_file, db_open, db_close, db_exec, db_exec_args, db_begin, db_commit, db_rollback, http_get, http_post, json_get, div_zero, depth_enter, depth_leave, overflow, opt_none, opt_is_some, opt_unwrap_or, box_i64, box_value, opt_unwrap_or_i64, list_new, list_push, list_set, list_len, list_at, list_at_or, split, join, starts_with, ends_with, lines, url_encode, url_decode, contains, trim, upper, lower, replace, substr, chars, abs_i64, abs_f64, min_i64, max_i64, min_f64, max_f64, round_i64, floor_i64, ceil_i64, sha256_hex, hmac_sha256_hex, str_list_decref, map_keys, map_new, map_put, map_del, map_get, map_get_opt, map_has, map_len, map_decref, map_decref_str, res_ok_i64, res_ok_str, res_err, res_err_scalar, res_err_list, res_err_map, res_err_opt, res_is_err, res_payload, res_unwrap_or_i64, res_unwrap_or_str, res_decref, print_i64, print_f64, print_bool, print_str, print_list, print_f64_list, print_map, parse_int, float_to_int, float_fixed }
     };
 
     let (rets, mut param_map, err_map, param_err_map) = resolve_all(program);
@@ -2627,7 +2668,7 @@ fn compile_into<M: Module>(
 /// pick a representation: the element kind comes from the initialiser, so
 /// `tags: list = ["a"]` is a list of strings and `at` on it returns a string.
 fn state_ty(st: &midad_core::ast::StateDeclaration<'_>) -> Result<Ty, NativeError> {
-    let declared = Ty::of(st.ty)
+    let declared = Ty::of(st.ty.clone())
         .ok_or_else(|| NativeError::Unsupported(format!("the type of state `{}`", st.name)))?;
     if declared != Ty::ListI {
         return Ok(declared);
@@ -3140,13 +3181,14 @@ pub fn build_program_executable(program: &Program<'_>, out: &str) -> Result<(), 
     let blob_len = |paths: &[String]| -> usize { paths.iter().map(|p| p.len() + 1).sum() };
     let read_blob = grant_blob(&program.front.permissions.fs_read);
     let write_blob = grant_blob(&program.front.permissions.fs_write);
+    let db_blob = grant_blob(&program.front.permissions.db);
     // The directory the source came from, so the runtime anchors a relative
     // path and a relative grant the way the interpreter does.
     let program_dir = program.dir.to_string_lossy().into_owned();
     let dir_blob = grant_blob(std::slice::from_ref(&program_dir));
     let dir_len = program_dir.len();
     let c_src = format!(
-        "/* generated by mdx: whole-program native entry */\n#include <stdio.h>\n#include <string.h>\nlong midad_rt_args_from(long, char **, long);\nvoid midad_rt_grants_set(const char *, unsigned long, const char *, unsigned long);\nvoid midad_rt_program_dir_set(const char *, unsigned long);\nvoid {0}(void);\n{1}int main(int argc, char **argv) {{\n  midad_rt_program_dir_set(\"{7}\", {8});\n  midad_rt_grants_set(\"{2}\", {3}, \"{4}\", {5});\n  if (argc > 1) {{\n{6}    fprintf(stderr, \"unknown command `%s`\\n\", argv[1]);\n    return 2;\n  }}\n  {0}( );\n  return 0;\n}}\n",
+        "/* generated by mdx: whole-program native entry */\n#include <stdio.h>\n#include <string.h>\nlong midad_rt_args_from(long, char **, long);\nvoid midad_rt_grants_set(const char *, unsigned long, const char *, unsigned long);\nvoid midad_rt_db_grants_set(const char *, unsigned long);\nvoid midad_rt_program_dir_set(const char *, unsigned long);\nvoid {0}(void);\n{1}int main(int argc, char **argv) {{\n  midad_rt_program_dir_set(\"{7}\", {8});\n  midad_rt_grants_set(\"{2}\", {3}, \"{4}\", {5});\n  midad_rt_db_grants_set(\"{9}\", {10});\n  if (argc > 1) {{\n{6}    fprintf(stderr, \"unknown command `%s`\\n\", argv[1]);\n    return 2;\n  }}\n  {0}( );\n  return 0;\n}}\n",
         export_name(ENTRY),
         decls,
         read_blob,
@@ -3155,12 +3197,20 @@ pub fn build_program_executable(program: &Program<'_>, out: &str) -> Result<(), 
         blob_len(&program.front.permissions.fs_write),
         dispatch,
         dir_blob,
-        dir_len
+        dir_len,
+        db_blob,
+        blob_len(&program.front.permissions.db)
     );
     std::fs::write(&c_path, c_src).map_err(|e| NativeError::Backend(format!("write {c_path}: {e}")))?;
     let rt = runtime_archive_path()?;
     phase("linking with cc");
-    let status = std::process::Command::new("cc").args([&c_path, &obj_path, &rt, "-s", "-o", out]).status();
+    let mut link = vec![c_path.clone(), obj_path.clone(), rt, "-s".to_string(), "-o".to_string(), out.to_string()];
+    // `db.*` reaches SQLite through dlopen, which is its own library before
+    // glibc 2.34; the C backend's build script passes the same flag.
+    if cfg!(target_os = "linux") {
+        link.push("-ldl".to_string());
+    }
+    let status = std::process::Command::new("cc").args(&link).status();
     match status {
         Ok(s) if s.success() => {
             let _ = std::fs::remove_file(&obj_path);
@@ -4250,6 +4300,26 @@ fn build_stmts<'s, M: Module>(
                     let callee = module.declare_func_in_func(helper, cx.builder.func);
                     cx.builder.ins().call(callee, &[arg]);
                     drop_temp(cx, v, helpers, module);
+                } else if let ExprKind::Call(name @ ("db.close" | "db.begin" | "db.commit" | "db.rollback"), cargs) = &expr.kind {
+                    // These answer null; as a statement they are exactly the
+                    // runtime call, so nothing is dropped.
+                    let Some(h) = cargs.first() else {
+                        return Err(NativeError::Unsupported(format!("{name} takes one connection")));
+                    };
+                    let v = build_expr(cx, h, funcs, helpers, module)?;
+                    if v.ty != Ty::Int {
+                        return Err(NativeError::Unsupported(format!(
+                            "{name} takes a connection handle"
+                        )));
+                    }
+                    let fid = match *name {
+                        "db.close" => helpers.db_close,
+                        "db.begin" => helpers.db_begin,
+                        "db.commit" => helpers.db_commit,
+                        _ => helpers.db_rollback,
+                    };
+                    let callee = module.declare_func_in_func(fid, cx.builder.func);
+                    cx.builder.ins().call(callee, &[v.val]);
                 } else if let ExprKind::Call(cn, cargs) = &expr.kind {
                     let void_sig = funcs.get(*cn).filter(|sig| sig.ret.is_none()).map(|sig| sig.id);
                     match void_sig {
@@ -4669,6 +4739,128 @@ fn build_expr<'s, M: Module>(
                     return Err(NativeError::Backend("json.stringify produced no value".into()))
                 }
             }
+        }
+        // `db.*`: the database a native build answers. The handle, the change
+        // count and the three transaction calls are the interpreter's own
+        // calls through the same fifteen SQLite symbols; `db.query` is refused
+        // by name, because it answers a list of maps whose values are typed per
+        // column and per row and the native subset has no dynamic value to put
+        // them in. A backend that cannot do something exactly refuses it.
+        ExprKind::Call("db.open", args) if args.len() == 1 => {
+            let path = build_expr(cx, &args[0], funcs, helpers, module)?;
+            if path.ty != Ty::Str {
+                return Err(NativeError::Unsupported("db.open takes a path string".into()));
+            }
+            let callee = module.declare_func_in_func(helpers.db_open, cx.builder.func);
+            let call = cx.builder.ins().call(callee, &[path.val]);
+            drop_temp(cx, path, helpers, module);
+            match cx.builder.inst_results(call).first().copied() {
+                Some(r) => V::plain(r, Ty::Int),
+                None => return Err(NativeError::Backend("db.open produced no value".into())),
+            }
+        }
+        ExprKind::Call("db.exec", args) if args.len() == 3 => {
+            let handle = build_expr(cx, &args[0], funcs, helpers, module)?;
+            let sql = build_expr(cx, &args[1], funcs, helpers, module)?;
+            if handle.ty != Ty::Int {
+                return Err(NativeError::Unsupported(
+                    "db.exec takes a connection handle first".into(),
+                ));
+            }
+            if sql.ty != Ty::Str {
+                return Err(NativeError::Unsupported("db.exec takes an SQL string second".into()));
+            }
+            let call = if matches!(&args[2].kind, ExprKind::List(_)) {
+                // A parameter list written out at the call becomes an array of
+                // `[tag, value]` pairs on the stack, one per parameter: a native
+                // list holds one element type, and `insert into t (n, s)` binds
+                // a number and a string in the same statement.
+                let items = match &args[2].kind {
+                    ExprKind::List(items) => items,
+                    _ => unreachable!(),
+                };
+                let n = items.len() as u32;
+                let slot = cx.builder.create_sized_stack_slot(cranelift_codegen::ir::StackSlotData::new(
+                    cranelift_codegen::ir::StackSlotKind::ExplicitSlot,
+                    (16 * n).max(16),
+                    3,
+                ));
+                let mut temps = Vec::new();
+                for (i, item) in items.iter().enumerate() {
+                    let v = build_expr(cx, item, funcs, helpers, module)?;
+                    let (tag, payload) = match v.ty {
+                        Ty::Str => (1, v.val),
+                        Ty::Int => (2, v.val),
+                        Ty::Float => (
+                            3,
+                            cx.builder.ins().bitcast(
+                                types::I64,
+                                cranelift_codegen::ir::MemFlags::new(),
+                                v.val,
+                            ),
+                        ),
+                        Ty::Bool => (4, cx.builder.ins().uextend(types::I64, v.val)),
+                        _ => {
+                            return Err(NativeError::Unsupported(
+                                "db.exec parameters are strings, numbers, floats or booleans"
+                                    .into(),
+                            ))
+                        }
+                    };
+                    let tag = cx.builder.ins().iconst(types::I64, tag);
+                    let at = (16 * i) as i32;
+                    cx.builder.ins().stack_store(tag, slot, at);
+                    cx.builder.ins().stack_store(payload, slot, at + 8);
+                    temps.push(v);
+                }
+                let base = cx.builder.ins().stack_addr(types::I64, slot, 0);
+                let count = cx.builder.ins().iconst(types::I64, i64::from(n));
+                let callee = module.declare_func_in_func(helpers.db_exec_args, cx.builder.func);
+                let call = cx.builder.ins().call(callee, &[handle.val, sql.val, base, count]);
+                for t in temps {
+                    drop_temp(cx, t, helpers, module);
+                }
+                call
+            } else {
+                // A list held in a variable: a native list is typed, so its
+                // element type is the parameter kind the runtime binds by.
+                let params = build_expr(cx, &args[2], funcs, helpers, module)?;
+                let kind = match params.ty {
+                    Ty::ListS => 1,
+                    Ty::ListI => 2,
+                    Ty::ListF => 3,
+                    _ => {
+                        return Err(NativeError::Unsupported(
+                            "db.exec takes a list of strings, numbers or floats as its parameters"
+                                .into(),
+                        ))
+                    }
+                };
+                let kind = cx.builder.ins().iconst(types::I64, kind);
+                let callee = module.declare_func_in_func(helpers.db_exec, cx.builder.func);
+                let call = cx.builder.ins().call(callee, &[handle.val, sql.val, params.val, kind]);
+                drop_temp(cx, params, helpers, module);
+                call
+            };
+            drop_temp(cx, sql, helpers, module);
+            match cx.builder.inst_results(call).first().copied() {
+                Some(r) => V::plain(r, Ty::Int),
+                None => return Err(NativeError::Backend("db.exec produced no value".into())),
+            }
+        }
+        // These answer null, and the native subset has no null value: as a
+        // statement they are the call, and anywhere else they are refused
+        // rather than answered with a number that is not the interpreter's
+        // answer.
+        ExprKind::Call(name @ ("db.close" | "db.begin" | "db.commit" | "db.rollback"), _) => {
+            return Err(NativeError::Unsupported(format!(
+                "`{name}` answers null and a native build has no null value: call it as a statement"
+            )))
+        }
+        ExprKind::Call("db.query", _) => {
+            return Err(NativeError::Unsupported(
+                "`db.query` answers a list of maps whose values are typed per column, and the native subset has no dynamic value: run the program interpreted, or build it with the C backend (`--backend c`)".into(),
+            ))
         }
         ExprKind::Call(name @ ("read_file" | "write_file" | "http_get" | "json_get"), args) => {
             let want = if matches!(*name, "write_file" | "json_get") { 2 } else { 1 };

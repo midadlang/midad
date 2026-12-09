@@ -6,7 +6,7 @@ pub struct Span {
     pub len: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Type {
     Int,
     Float,
@@ -20,6 +20,10 @@ pub enum Type {
     Void,
     /// Parameter-only: the name of a function (see `hof`). Gone before checking.
     Func,
+    /// `list<T>`. A bare `list` stays `List` and means `list<any>`.
+    ListOf(Box<Type>),
+    /// `map<K, V>`. A bare `map` stays `Map` and means `map<any, any>`.
+    MapOf(Box<Type>, Box<Type>),
 }
 
 impl Type {
@@ -29,6 +33,30 @@ impl Type {
             return match Type::parse(base) {
                 Some(Type::Void) | Some(Type::Func) | None => None,
                 Some(_) => Some(Type::Opt),
+            };
+        }
+        // `list<T>` and `map<K, V>`: the parameter is written inside angle
+        // brackets, so split on the first `<` and require the matching `>` at the
+        // end. A bare `list` or `map` keeps meaning the untyped collection.
+        if let Some(rest) = s.strip_prefix("list<") {
+            let inner = rest.strip_suffix('>')?;
+            if inner.contains('<') || inner.contains(',') {
+                return None;
+            }
+            let elem = Type::parse(inner)?;
+            return match elem {
+                Type::Void | Type::Func | Type::ListOf(_) | Type::MapOf(_, _) => None,
+                _ => Some(Type::ListOf(Box::new(elem))),
+            };
+        }
+        if let Some(rest) = s.strip_prefix("map<") {
+            let inner = rest.strip_suffix('>')?;
+            let (k, v) = inner.split_once(',')?;
+            let k = Type::parse(k.trim())?;
+            let v = Type::parse(v.trim())?;
+            return match (k, v) {
+                (Type::Void, _) | (Type::Func, _) | (_, Type::Void) | (_, Type::Func) => None,
+                (k, v) => Some(Type::MapOf(Box::new(k), Box::new(v))),
             };
         }
         Some(match s {
@@ -46,8 +74,20 @@ impl Type {
             _ => return None,
         })
     }
-    pub fn name(self) -> &'static str {
+    /// The type as a reader writes it, element types included: a diagnostic
+    /// that says `expected list, found list` tells nobody anything.
+    pub fn shown(&self) -> String {
         match self {
+            Type::ListOf(t) => format!("list<{}>", t.shown()),
+            Type::MapOf(k, v) => format!("map<{}, {}>", k.shown(), v.shown()),
+            other => other.name().to_string(),
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            Type::ListOf(_) => "list",
+            Type::MapOf(_, _) => "map",
             Type::Int => "number",
             Type::Float => "float",
             Type::Str => "string",
@@ -112,7 +152,7 @@ pub enum IfLetPat {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stmt<'a> {
-    Let { name: &'a str, expr: Expr<'a>, mutable: bool, span: Span },
+    Let { name: &'a str, expr: Expr<'a>, mutable: bool, span: Span, ty: Option<Type> },
     Set { name: &'a str, expr: Expr<'a>, span: Span },
     Return { expr: Option<Expr<'a>>, span: Span },
     If { cond: Expr<'a>, then: Vec<Stmt<'a>>, els: Vec<Stmt<'a>>, span: Span },

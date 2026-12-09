@@ -203,8 +203,14 @@ compares the text each of them prints with the interpreter's.
 
 `Err` on that list is a shape, not a gap: the script builds a program that
 returns nothing, and `Err` needs a function returning a result. The C backend
-covers `crypto.*` and, as of the database sprint, `db.*` as well; Cranelift
-covers neither. Closing that
+covers `crypto.*` and, as of the database sprint, `db.*` as well. Cranelift
+covers neither `crypto.*` nor `db.query`, and it answers the rest of `db.*`
+since the transaction work: `db.open`, `db.exec`, `db.close`, `db.begin`,
+`db.commit` and `db.rollback` call the same fifteen SQLite symbols through the
+runtime archive, which loads them with `dlopen` the way the C runtime does.
+`db.query` stays refused by name there, because its answer is a list of maps
+whose values are typed per column and the typed subset has no dynamic value to
+put them in. Closing the rest
 means writing those pieces as emitted code (or as a small runtime library
 compiled once and cached), in this order of difficulty:
 
@@ -214,8 +220,8 @@ compiled once and cached), in this order of difficulty:
 3. `crypto.*` (SHA-256, HMAC, PBKDF2, random): already written out in portable
    form twice, in Rust and in C; a third form as emitted code is tedious, not
    risky.
-4. `db.*`: needs a calling convention to a loaded library, which Cranelift
-   supports but which is a real piece of work.
+4. `db.query`: the database calls are in; what is left is the dynamic row a
+   query answers, which needs typed collections before it can be represented.
 5. HTTP serving: this is the CLI's job today, and a native build deliberately
    refuses it.
 

@@ -1,0 +1,15 @@
+# Defects this harness reproduces today, one signature per line, in the form
+#
+#   kind|stage|detail
+#
+# A case that matches a line here is reported as KNOWN and does not fail the
+# run, so the CI gate stays green while the defect is open and still catches the
+# next one. Delete a line when its defect is fixed: the case then becomes a
+# normal failure again, which is what a regression should look like.
+#
+# The list is empty. The one crash this harness found, a template nested past
+# any depth cap overflowing the stack in the parse stage, is fixed by
+# `html::MAX_TEMPLATE_DEPTH` (crates/midad-core/src/html.rs), and its test is
+# crates/midad-core/tests/template_depth.rs. The E0203 false positive on two
+# `for` loops in two blocks of one file is a checker defect rather than a crash,
+# so it was never listed here.

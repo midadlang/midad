@@ -13,6 +13,15 @@ what changed and what to do about it.
 ### Fixed
 
 - **`midad build .` writes the binary beside the project instead of over it.** Building a directory without `-o` handed that directory to the linker as the output file and failed with `cannot open output file .: Is a directory`, which made `midad build . --native-all --backend c` — the command a project's own README gives — impossible to run. The name now comes from `[project] name` in `midad.toml`, or from the entry file's stem when the manifest names no project, and the binary is written inside the directory: `midad build . --native-all` in a project named `ffi` writes `./ffi`. An explicit `-o` still wins, and a file argument behaves exactly as before. What to do: nothing, unless a script relied on the failure.
+- **A `let` type annotation was parsed and then ignored.** `let s: string = 1;`
+  checked clean, and so did every other annotation in every program: the parser
+  read the type, validated that it named a type, and threw it away, so the
+  checker never compared it to the initializer. An annotation is now part of the
+  declaration, checked against the value it is given, and it is the type the name
+  carries afterwards. What to do: an annotation that disagrees with its
+  initializer is now `E0230` and the message names both sides. Nothing in this
+  repository's own examples, docs or tests changed: they were checked against the
+  new rule and none of them disagreed with itself.
 
 ### Added
 - **A project can build C and C++ sources and link them into the program.** `[native]` in `midad.toml` lists `sources` (a `.c` file is compiled with `cc`, a `.cc`/`.cpp`/`.cxx`/`.c++` file with `c++`), `include`, `libs`, `cflags`, `cxxflags` and `ldflags`, and `midad build --native-all --backend c` compiles them and links the objects into the executable it produces, so an `extern "C" fn` declaration resolves. `midad run` builds the same objects into a shared object and loads it, which is what puts the project's own symbol where the interpreter's lookup finds it. A C++ definition has to be `extern "C"`: one that is not fails at link with the file and line that defines it rather than a linker dump, and a symbol the program declares that nothing defines names the `.md` file that declared it. A machine with no compiler is told which package to install. Objects are cached outside the project, so the interpreted path compiles a source once. See [docs/FFI.md](docs/FFI.md) and [examples/ffi](examples/ffi/). [What changed](https://midad.dev/changelog/ffi-builds-c-and-cpp/)
@@ -66,6 +75,22 @@ what changed and what to do about it.
 - **A map of strings builds and runs on every path.** A map literal whose values are strings used to build in the interpreter and under C and be refused by Cranelift; it now builds and runs on all three, and the three print the same text for `get`, `has`, `len`, `keys`, `put` and `del`. `get` answers an `option`, so a key that is not there answers `none` instead of stopping the program, and `put` and `del` answer a new map and leave the one they were given as it was. A local of that type declared with no initial value now starts as a real empty map instead of releasing whatever the empty slot held. What to do: nothing; a program that ran in the interpreter prints the same text in a native build. [What changed](https://midad.dev/changelog/a-map-of-strings-on-every-path/)
 - **`abs`, `min`, `max`, `round`, `floor` and `ceil`.** The first three answer a value without its sign, or the smaller or larger of two numbers of one type; the three rounding calls answer an `int`, so `ceil(n / per_page)` is a page count with no second conversion, and `int()` still truncates. An `int` and a `float` in one call are refused rather than widened, and a rounded value that cannot be a whole number is refused in the words `int()` uses. All six run on the interpreter, the C backend and Cranelift and print the same answer. What to do: nothing; call them. [What changed](https://midad.dev/changelog/numbers-without-writing-the-branch/)
 - **`ends_with(s, suffix)` and `lines(s)`.** `ends_with` answers the suffix question `starts_with` answers for prefixes, without the length guard the workaround needed. `lines` takes the `\r` off a CRLF line and drops the empty last line a file that ends in a newline produces, and changes nothing else, so a blank line in the middle of a file stays a line. Both run on every backend and are checked by the same type rules as `starts_with` and `split`. What to do: nothing; call them. [What changed](https://midad.dev/changelog/the-other-halves-of-starts-with-and-split/)
+- **Typed collections: `list<T>` and `map<K, V>`.** The element type is written
+  in the annotation, `at(xs, i)` answers the element type rather than `any`,
+  `keys(m)` answers a `list` of the key type, `push` and `set_at` refuse a value
+  of the wrong type at the argument, a list literal takes the type its elements
+  agree on, and assigning a `list<string>` where a `list<number>` is expected is
+  a static error that names both sides. A bare `list` or `map` still means
+  `list<any>` / `map<any, any>`, so nothing that compiles today stops compiling.
+  `get` keeps answering `any`: it answers an option at runtime and the option
+  type carries no payload yet, so the checker has nothing narrower to say about
+  its result.
+
+### Fixed
+
+- An `html:NAME` template nests at most 64 levels. Indentation is the nesting and the template compiler recurses once per level, so a template nested deep enough took the process down instead of answering: about 1,644 levels overflowed an 8 MiB stack in the parse stage (407 on 2 MiB, 8,583 in a release build), which is the first thing `midad check` does with the file, and `project::load` reached the same recursion. Past the cap it is a diagnostic naming the line and the cap, the same shape as the expression cap (256) and the block cap (64). Found by the fuzz harness in this release; `crates/midad-core/tests/template_depth.rs` holds a case at the cap and one past it.
+- `cargo run --manifest-path fuzz/Cargo.toml -- run --seconds 60` fuzzes the parser, the checker, the formatter, the project loader and the interpreter with generated programs, and reports a panic, a hang or a signal with the smallest input that still reproduces it. The generator is structure-aware: frontmatter, blocks, statements and expressions are built from the grammar, so most cases reach the checker and the interpreter instead of dying in the parser. CI runs 2,000 cases on every pull request inside a thirty-minute job and 8,000 cases nightly, and a case's hang budget grows with its source size up to twenty seconds, so a big healthy program is not reported as a hang. Its first run found one crash, a missing depth cap, which is fixed below, and one checker defect, which is not a crash and is recorded in `docs/FUZZING.md`. The compiled backends are a stage of their own (`--stages parse,check,jit,native`): the same programs go through Cranelift and through the C backend as a real executable, which is run with a budget. A finding there is a signal or a hang from the generated binary; a program a backend refuses is not. An `extern "C"` program that calls a symbol nothing defines must fail at the link step, and Cranelift's refusal of an extern program is excused only when it names the C backend. A tenth of the generated programs are an `extern "C"` family over the types a C signature takes, including the shapes the checker must refuse.
+
 
 ## 0.7.0 - 2026-12-08
 

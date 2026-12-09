@@ -513,8 +513,25 @@ fn grant_slot(grant: &str) -> Option<std::path::PathBuf> {
     Some(std::fs::canonicalize(parent).ok()?.join(name))
 }
 
+/// A list or a map, typed or bare. Two collections are not compared by value,
+/// so this is what the operator rules ask about.
+fn is_collection(t: &Type) -> bool {
+    matches!(t, List | ListOf(_) | Map | MapOf(_, _))
+}
+
 fn compat(want: Type, got: Type) -> bool {
-    want == got || want == Any || got == Any
+    if want == got || want == Any || got == Any {
+        return true;
+    }
+    match (want, got) {
+        // A bare `list` is `list<any>`, so it accepts a typed one and a typed
+        // one accepts it: the element type is only enforced where a value is
+        // read out or put in. Two different element types are a real mismatch.
+        (List, ListOf(_)) | (ListOf(_), List) | (Map, MapOf(_, _)) | (MapOf(_, _), Map) => true,
+        (ListOf(a), ListOf(b)) => compat(*a, *b),
+        (MapOf(ak, av), MapOf(bk, bv)) => compat(*ak, *bk) && compat(*av, *bv),
+        _ => false,
+    }
 }
 
 /// The types an `extern "C"` signature can carry: a 64-bit integer, a double,
@@ -561,7 +578,7 @@ pub fn check<'a>(prog: &Program<'a>) -> Vec<Diagnostic> {
         // that would be wrong.
         if n.lib.is_empty() {
             for (i, t) in n.params.iter().enumerate() {
-                if !crosses(*t) {
+                if !crosses(t.clone()) {
                     cx.diags.push(
                         Diagnostic::new(
                             "E0306",
@@ -573,7 +590,7 @@ pub fn check<'a>(prog: &Program<'a>) -> Vec<Diagnostic> {
                     );
                 }
             }
-            if n.ret != Type::Void && !crosses(n.ret) {
+            if n.ret != Type::Void && !crosses(n.ret.clone()) {
                 cx.diags.push(
                     Diagnostic::new(
                         "E0306",
@@ -585,7 +602,7 @@ pub fn check<'a>(prog: &Program<'a>) -> Vec<Diagnostic> {
                 );
             }
         }
-        cx.define(n.name, Sig { params: n.params.clone(), ret: n.ret }, n.span);
+        cx.define(n.name, Sig { params: n.params.clone(), ret: n.ret.clone() }, n.span);
     }
     for i in &prog.intents {
         if !perms.ai {
@@ -594,10 +611,10 @@ pub fn check<'a>(prog: &Program<'a>) -> Vec<Diagnostic> {
                     .help("add `ai: true` under `permissions:` in the frontmatter"),
             );
         }
-        cx.define(i.name, Sig { params: i.params.iter().map(|p| p.1).collect(), ret: i.output }, i.span);
+        cx.define(i.name, Sig { params: i.params.iter().map(|p| p.1.clone()).collect(), ret: i.output.clone() }, i.span);
     }
     for f in &prog.functions {
-        cx.define(f.name, Sig { params: f.params.iter().map(|p| p.1).collect(), ret: f.ret }, f.span);
+        cx.define(f.name, Sig { params: f.params.iter().map(|p| p.1.clone()).collect(), ret: f.ret.clone() }, f.span);
         // A warning, not an error: `myFunc` runs, it just reads badly next to
         // every other name in a midad program. An imported function is judged
         // on the name its author wrote, not on `module__name`.
@@ -617,15 +634,15 @@ pub fn check<'a>(prog: &Program<'a>) -> Vec<Diagnostic> {
                     .help(format!("write `{}`", snake(shown))),
             );
         }
-        if cx.globals.insert(s.name, s.ty).is_some() {
+        if cx.globals.insert(s.name, s.ty.clone()).is_some() {
             cx.diags.push(Diagnostic::new("E0201", format!("state `{}` is declared twice", s.name), s.span.start, s.span.len));
         }
     }
     for s in &prog.states {
         let mut scope = vec![HashMap::new()];
         if let Some(t) = cx.expr(&s.init, &mut scope) {
-            if !compat(s.ty, t) {
-                cx.mismatch(s.ty, t, &s.init);
+            if !compat(s.ty.clone(), t.clone()) {
+                cx.mismatch(s.ty.clone(), t, &s.init);
             }
         }
         if !is_const(&s.init) {
@@ -633,9 +650,9 @@ pub fn check<'a>(prog: &Program<'a>) -> Vec<Diagnostic> {
         }
     }
     for f in &prog.functions {
-        let mut scope = vec![f.params.iter().map(|(n, t)| (*n, (*t, true))).collect::<HashMap<_, _>>()];
+        let mut scope = vec![f.params.iter().map(|(n, t)| (*n, (t.clone(), true))).collect::<HashMap<_, _>>()];
         let before = cx.diags.len();
-        cx.stmts(&f.body, &mut scope, f.ret);
+        cx.stmts(&f.body, &mut scope, f.ret.clone());
         if f.ret != Void && !always_returns(&f.body) {
             cx.diags.push(Diagnostic::new("E0210", format!("function `{}` returns {} but not every path returns a value", f.name, f.ret.name()), f.span.start, f.span.len));
         }
@@ -654,10 +671,10 @@ pub fn check<'a>(prog: &Program<'a>) -> Vec<Diagnostic> {
     }
     for i in &prog.intents {
         if let Some(fb) = &i.fallback {
-            let mut scope = vec![i.params.iter().map(|(n, t)| (*n, (*t, true))).collect::<HashMap<_, _>>()];
+            let mut scope = vec![i.params.iter().map(|(n, t)| (*n, (t.clone(), true))).collect::<HashMap<_, _>>()];
             if let Some(t) = cx.expr(fb, &mut scope) {
-                if !compat(i.output, t) {
-                    cx.mismatch(i.output, t, fb);
+                if !compat(i.output.clone(), t.clone()) {
+                    cx.mismatch(i.output.clone(), t, fb);
                 }
             }
         }
@@ -841,10 +858,11 @@ impl<'p, 'a> Ctx<'p, 'a> {
         }
     }
     fn mismatch(&mut self, want: Type, got: Type, e: &Expr) {
-        let mut d = Diagnostic::new("E0230", format!("type mismatch: expected {}, found {}", want.name(), got.name()), e.span.start, e.span.len);
+        let (w, g) = (want.shown(), got.shown());
+        let mut d = Diagnostic::new("E0230", format!("type mismatch: expected {w}, found {g}"), e.span.start, e.span.len);
         // Set in place: this is called once per expression node in a recursive
         // check, so a builder chain here is frame size times the depth.
-        d.set_sides(want.name(), got.name());
+        d.set_sides(&w, &g);
         if want == Float && got == Int {
             d = d.help("write the literal with a decimal point, e.g. `1.0`");
         }
@@ -864,14 +882,14 @@ impl<'p, 'a> Ctx<'p, 'a> {
         }
     }
     fn lookup(&self, scope: &Scope<'a>, n: &str) -> Option<Type> {
-        scope.iter().rev().find_map(|m| m.get(n).map(|v| v.0)).or_else(|| self.globals.get(n).copied())
+        scope.iter().rev().find_map(|m| m.get(n).map(|v| v.0.clone())).or_else(|| self.globals.get(n).cloned())
     }
 
     fn stmts(&mut self, body: &[Stmt<'a>], scope: &mut Scope<'a>, ret: Type) {
-        self.cur_ret = ret;
+        self.cur_ret = ret.clone();
         for s in body {
             match s {
-                Stmt::Let { name, expr, span, mutable } => {
+                Stmt::Let { name, expr, span, mutable, ty } => {
                     if let Some(t) = self.expr(expr, scope) {
                         if t == Void {
                             self.diags.push(Diagnostic::new("E0231", "cannot bind a void value", expr.span.start, expr.span.len));
@@ -879,8 +897,21 @@ impl<'p, 'a> Ctx<'p, 'a> {
                         if scope.last().is_some_and(|m| m.contains_key(name)) {
                             self.diags.push(Diagnostic::new("E0203", format!("`{name}` is already declared in this scope"), span.start, span.len));
                         }
+                        // The annotation is checked against the initializer, and
+                        // it is the type the name carries afterwards: that is what
+                        // makes `let xs: list<number> = [1, 2]` answer `number`
+                        // from `at(xs, 0)` instead of `any`.
+                        let bound = match ty {
+                            Some(decl) => {
+                                if !compat(decl.clone(), t.clone()) {
+                                    self.mismatch(decl.clone(), t, expr);
+                                }
+                                decl.clone()
+                            }
+                            None => t,
+                        };
                         if let Some(m) = scope.last_mut() {
-                            m.insert(name, (t, *mutable));
+                            m.insert(name, (bound, *mutable));
                         }
                     } else if let Some(m) = scope.last_mut() {
                         // The initializer was already reported. Bind the name
@@ -896,17 +927,17 @@ impl<'p, 'a> Ctx<'p, 'a> {
                     let got = self.expr(expr, scope);
                     match (want, got) {
                         (None, _) => self.diags.push(Diagnostic::new("E0240", format!("assignment to undeclared variable `{name}`"), span.start, span.len).help(format!("declare it first with `let {name} = ...`"))),
-                        (Some(w), Some(g)) if !compat(w, g) => self.mismatch(w, g, expr),
+                        (Some(w), Some(g)) if !compat(w.clone(), g.clone()) => self.mismatch(w, g, expr),
                         _ => {}
                     }
                 }
-                Stmt::Return { expr, span } => match (expr, ret) {
+                Stmt::Return { expr, span } => match (expr, ret.clone()) {
                     (None, Void) => {}
                     (None, r) => self.diags.push(Diagnostic::new("E0232", format!("`return` needs a {} value", r.name()), span.start, span.len)),
                     (Some(e), Void) => self.diags.push(Diagnostic::new("E0233", "this block returns no value", e.span.start, e.span.len)),
                     (Some(e), r) => {
                         if let Some(t) = self.expr(e, scope) {
-                            if !compat(r, t) {
+                            if !compat(r.clone(), t.clone()) {
                                 self.mismatch(r, t, e);
                             }
                         }
@@ -915,10 +946,10 @@ impl<'p, 'a> Ctx<'p, 'a> {
                 Stmt::If { cond, then, els, .. } => {
                     self.cond(cond, scope);
                     scope.push(HashMap::new());
-                    self.stmts(then, scope, ret);
+                    self.stmts(then, scope, ret.clone());
                     scope.pop();
                     scope.push(HashMap::new());
-                    self.stmts(els, scope, ret);
+                    self.stmts(els, scope, ret.clone());
                     scope.pop();
                 }
                 Stmt::IfLet { pat, name, expr, then, els, span } => {
@@ -941,18 +972,18 @@ impl<'p, 'a> Ctx<'p, 'a> {
                     if let Some(m) = scope.last_mut() {
                         m.insert(name, (Any, false));
                     }
-                    self.stmts(then, scope, ret);
+                    self.stmts(then, scope, ret.clone());
                     scope.pop();
                     let _ = span;
                     scope.push(HashMap::new());
-                    self.stmts(els, scope, ret);
+                    self.stmts(els, scope, ret.clone());
                     scope.pop();
                 }
                 Stmt::While { cond, body, .. } => {
                     self.cond(cond, scope);
                     scope.push(HashMap::new());
                     self.loop_depth += 1;
-                    self.stmts(body, scope, ret);
+                    self.stmts(body, scope, ret.clone());
                     self.loop_depth -= 1;
                     scope.pop();
                 }
@@ -968,7 +999,7 @@ impl<'p, 'a> Ctx<'p, 'a> {
                 Stmt::Par { var, lo, hi, acc, body, span } => {
                     for e in [lo, hi] {
                         match self.expr(e, scope) {
-                            Some(t) if compat(Int, t) => {}
+                            Some(t) if compat(Int, t.clone()) => {}
                             Some(t) => self.mismatch(Int, t, e),
                             None => {}
                         }
@@ -1002,7 +1033,7 @@ impl<'p, 'a> Ctx<'p, 'a> {
                         m.insert(var, (Int, false));
                         m.insert(acc, (acc_ty, true));
                     }
-                    self.stmts(body, &mut inner, ret);
+                    self.stmts(body, &mut inner, ret.clone());
                     self.par_body_rules(acc, body);
                 }
                 Stmt::Call { expr, .. } => {
@@ -1085,7 +1116,7 @@ impl<'p, 'a> Ctx<'p, 'a> {
 
     fn cond(&mut self, e: &Expr<'a>, scope: &mut Scope<'a>) {
         if let Some(t) = self.expr(e, scope) {
-            if !compat(Bool, t) {
+            if !compat(Bool, t.clone()) {
                 self.mismatch(Bool, t, e);
             }
         }
@@ -1161,31 +1192,70 @@ impl<'p, 'a> Ctx<'p, 'a> {
                 }
             },
             ExprKind::List(items) => {
+                // A literal carries its element type when its elements agree on
+                // one, so `[1, 2]` is a `list<number>` and `at(xs, 0)` is a
+                // number. Elements that disagree make it `list<any>`, which is
+                // what a mixed list is.
                 let mut ok = true;
+                let mut elem: Option<Type> = None;
+                let mut agree = true;
                 for i in items {
-                    ok &= self.expr(i, scope).is_some();
+                    match self.expr(i, scope) {
+                        Some(t) => match &elem {
+                            None => elem = Some(t),
+                            Some(e) => {
+                                if !compat(e.clone(), t) {
+                                    agree = false;
+                                }
+                            }
+                        },
+                        None => ok = false,
+                    }
                 }
-                ok.then_some(List)
+                match (ok, elem) {
+                    (false, _) => None,
+                    (true, Some(e)) if agree => Some(ListOf(Box::new(e))),
+                    _ => Some(List),
+                }
             }
             ExprKind::Map(pairs) => {
+                // Keys are strings, so a map literal carries the type its values
+                // agree on: `{"a": 1}` is a `map<string, number>` and `get` on it
+                // answers a number. Values that disagree make it a bare `map`.
                 let mut ok = true;
+                let mut val: Option<Type> = None;
+                let mut agree = true;
                 for (k, v) in pairs {
                     match self.expr(k, scope) {
-                        Some(t) if compat(Str, t) => {}
+                        Some(t) if compat(Str, t.clone()) => {}
                         Some(t) => {
                             self.mismatch(Str, t, k);
                             ok = false;
                         }
                         None => ok = false,
                     }
-                    ok &= self.expr(v, scope).is_some();
+                    match self.expr(v, scope) {
+                        Some(t) => match &val {
+                            None => val = Some(t),
+                            Some(e) => {
+                                if !compat(e.clone(), t) {
+                                    agree = false;
+                                }
+                            }
+                        },
+                        None => ok = false,
+                    }
                 }
-                ok.then_some(Map)
+                match (ok, val) {
+                    (false, _) => None,
+                    (true, Some(v)) if agree => Some(MapOf(Box::new(Str), Box::new(v))),
+                    _ => Some(Map),
+                }
             }
             ExprKind::Unary(op, inner) => {
                 let t = self.expr(inner, scope)?;
-                match (op, t) {
-                    (UnOp::Neg, Int | Float | Any) => Some(t),
+                match (op, &t) {
+                    (UnOp::Neg, Int | Float | Any) => Some(t.clone()),
                     (UnOp::Not, Bool | Any) => Some(Bool),
                     _ => err(self, "E0230", format!("operator cannot be applied to {}", t.name())),
                 }
@@ -1196,7 +1266,7 @@ impl<'p, 'a> Ctx<'p, 'a> {
                 let (lt, rt) = (lt?, rt?);
                 use BinOp::*;
                 let any = lt == Any || rt == Any;
-                let num = |t: Type| matches!(t, Int | Float);
+                let num = |t: &Type| matches!(t, Int | Float);
                 match op {
                     Add if lt == Str && rt == Str => Some(Str),
                     // `/` is real division, whatever the operand types, so
@@ -1214,11 +1284,11 @@ impl<'p, 'a> Ctx<'p, 'a> {
                         Some(Float)
                     }
                     Div if lt == Float || rt == Float => Some(Float),
-                    Add | Sub | Mul | Div | Rem if lt == rt && num(lt) => Some(lt),
-                    Add | Sub | Mul | Div | Rem if any && (num(lt) || num(rt) || lt == Str || rt == Str || (lt == Any && rt == Any)) => Some(Any),
-                    Eq | Ne if (lt == rt && !matches!(lt, List | Map | Void)) || any => Some(Bool),
-                    Lt | Le | Gt | Ge if (lt == rt && (num(lt) || lt == Str)) || (any && (num(lt) || num(rt) || lt == Str || rt == Str || (lt == Any && rt == Any))) => Some(Bool),
-                    And | Or if compat(Bool, lt) && compat(Bool, rt) => Some(Bool),
+                    Add | Sub | Mul | Div | Rem if lt == rt && num(&lt) => Some(lt.clone()),
+                    Add | Sub | Mul | Div | Rem if any && (num(&lt) || num(&rt) || lt == Str || rt == Str || (lt == Any && rt == Any)) => Some(Any),
+                    Eq | Ne if (lt == rt && !is_collection(&lt) && lt != Void) || any => Some(Bool),
+                    Lt | Le | Gt | Ge if (lt == rt && (num(&lt) || lt == Str)) || (any && (num(&lt) || num(&rt) || lt == Str || rt == Str || (lt == Any && rt == Any))) => Some(Bool),
+                    And | Or if compat(Bool, lt.clone()) && compat(Bool, rt.clone()) => Some(Bool),
                     _ if (lt == Int && rt == Float) || (lt == Float && rt == Int) => {
                         self.diags.push(
                             Diagnostic::new("E0230", format!("operator cannot combine {} and {}", lt.name(), rt.name()), e.span.start, e.span.len)
@@ -1241,7 +1311,7 @@ impl<'p, 'a> Ctx<'p, 'a> {
         let arg_types: Vec<Option<Type>> = args.iter().map(|a| self.expr(a, scope)).collect();
         // (accepts, ret) per parameter
         let (params, ret): (Vec<Vec<Type>>, Type) = if let Some(s) = self.fns.get(name) {
-            (s.params.iter().map(|t| vec![*t]).collect(), s.ret)
+            (s.params.iter().map(|t| vec![t.clone()]).collect(), s.ret.clone())
         } else if let Some((p, r)) = builtin(name) {
             (p.iter().map(|s| s.to_vec()).collect(), r)
         } else {
@@ -1255,6 +1325,34 @@ impl<'p, 'a> Ctx<'p, 'a> {
             return None;
         };
         self.stmt_pos = stmt_pos;
+        // A typed collection answers its element type: `at(xs, 0)` on a
+        // `list<number>` is a number, and `keys(m)` on a `map<string, number>`
+        // is a `list<string>`. A bare `list` is `list<any>`, so nothing that
+        // compiles today changes meaning.
+        //
+        // `get` is deliberately not here. It answers an option at runtime, and
+        // `Opt` carries no payload type, so the most the checker could say is
+        // `option`, which would refuse the programs that read its result as a
+        // value today. It stays `any` until the option type can name what it
+        // holds.
+        let ret = match (name, arg_types.first()) {
+            ("at", Some(Some(ListOf(t)))) => (**t).clone(),
+            ("keys", Some(Some(MapOf(k, _)))) => ListOf(k.clone()),
+            _ => ret,
+        };
+        // A typed collection only takes values of its element type, so
+        // `push(xs, "a")` on a `list<number>` fails at the argument rather than
+        // surprising whatever reads it back as a number.
+        if matches!(name, "push" | "set_at") {
+            let val_at = if name == "push" { 1 } else { 2 };
+            if let (Some(Some(ListOf(elem))), Some(Some(t))) = (arg_types.first(), arg_types.get(val_at)) {
+                if !compat((**elem).clone(), t.clone()) {
+                    if let Some(a) = args.get(val_at) {
+                        self.mismatch((**elem).clone(), t.clone(), a);
+                    }
+                }
+            }
+        }
         if mutates_only(name) && !stmt_pos {
             // push/set_at/sort change the list in place and answer nothing.
             self.diags.push(
@@ -1281,7 +1379,7 @@ impl<'p, 'a> Ctx<'p, 'a> {
             let mut check_holes = true;
             if let Some(m) = args.get(1) {
                 if let Some(t) = self.expr(m, scope) {
-                    if !compat(Map, t) {
+                    if !compat(Map, t.clone()) {
                         self.mismatch(Map, t, m);
                     }
                 }
@@ -1434,7 +1532,7 @@ impl<'p, 'a> Ctx<'p, 'a> {
             // `compat`, not equality: a parameter declared `any` accepts a
             // value of any type. Membership alone made `function ok(x: any)`
             // reject a list, which is the one thing `any` exists to allow.
-            if want.iter().any(|w| compat(*w, *got)) {
+            if want.iter().any(|w| compat(w.clone(), got.clone())) {
                 continue;
             }
             if let Some(a) = args.get(i) {
@@ -1442,7 +1540,7 @@ impl<'p, 'a> Ctx<'p, 'a> {
                 // name to compare with a builtin is the last segment of either
                 // spelling.
                 let short = name.rsplit("__").next().unwrap_or(name).rsplit('.').next().unwrap_or(name);
-                let want = want.first().copied().unwrap_or(Any);
+                let want = want.first().cloned().unwrap_or(Any);
                 // A function of your own whose name is a builtin's takes the
                 // name: `has(m, k)` then means your function, and the type
                 // error blames the argument (#46).
@@ -1459,7 +1557,7 @@ impl<'p, 'a> Ctx<'p, 'a> {
                     ));
                     self.diags.push(d);
                 } else {
-                    self.mismatch(want, *got, a);
+                    self.mismatch(want, got.clone(), a);
                 }
             }
         }

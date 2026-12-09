@@ -1,0 +1,24 @@
+[package]
+name = "midad-fuzz"
+version = "0.7.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/midadlang/midad"
+homepage = "https://midad.dev/"
+authors = ["Mohamed Elbayoumi"]
+publish = false
+description = "Structure-aware fuzzing for the midad parser, checker and interpreter"
+
+# Its own workspace. A fuzz harness is not part of the language: keeping it out
+# of the root workspace keeps its 2,700 lines out of every normal build, out of
+# `cargo test --workspace`, and out of the production line count that
+# `bench/score.py` reads for the scoreboard.
+[workspace]
+
+[dependencies]
+midad-core = { path = "../crates/midad-core" }
+midad-native = { path = "../crates/midad-native" }
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"

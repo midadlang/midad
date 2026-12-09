@@ -64,7 +64,7 @@ impl<'a> Emitter<'a> {
                     return Ok(Cty::Str);
                 }
                 if let Some(n) = self.natives.iter().find(|n| n.name == *name) {
-                    return ty_of_ast(n.ret)
+                    return ty_of_ast(n.ret.clone())
                         .ok_or_else(|| refuse(&format!("calling void extern `{name}` in an expression")));
                 }
                 match self.funcs.get(name) {
@@ -364,7 +364,7 @@ impl<'a> Emitter<'a> {
             for (i, a) in args.iter().enumerate() {
                 let at = self.ty(a)?;
                 let code = self.expr(a)?;
-                let want = ty_of_ast(n.params[i]).ok_or_else(|| {
+                let want = ty_of_ast(n.params[i].clone()).ok_or_else(|| {
                     refuse(&format!("argument {} of `{name}` has a type this backend cannot pass", i + 1))
                 })?;
                 vals.push(
