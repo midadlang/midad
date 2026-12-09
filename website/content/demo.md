@@ -17,6 +17,9 @@ Thirty-eight seconds: one Markdown file is run in the interpreter, built into a 
 executable, and run again. Both runs print the same line, and the executable is 17,456 bytes.
 Every string on screen comes from a real run of midad 0.7.0.
 
+The clip has sound: a music bed, and no narration. It starts muted, because the page plays it
+on load and a browser only allows that when the sound is off; the controls unmute it.
+
 The file is a `fn` block that answers whether a number is prime, and an `exec` block that
 counts with it:
 
