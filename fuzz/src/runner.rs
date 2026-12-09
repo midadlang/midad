@@ -168,12 +168,21 @@ impl<'a> CaseRun<'a> {
                 stage,
                 stderr: text,
             }),
-            Some(code) => Outcome::Crash(Crash {
-                kind: Kind::Exit,
-                detail: format!("exit status {code}"),
-                stage,
-                stderr: text,
-            }),
+            Some(code) => {
+                // A compiled-backend stage that found something says so on its
+                // own line; that reads better than "exit status 3".
+                let named = text
+                    .lines()
+                    .find(|l| l.starts_with("FUZZ-NATIVE-"))
+                    .map(|l| l.replace('\t', " "))
+                    .unwrap_or_else(|| format!("exit status {code}"));
+                Outcome::Crash(Crash {
+                    kind: Kind::Exit,
+                    detail: named,
+                    stage,
+                    stderr: text,
+                })
+            }
             None => Outcome::Crash(Crash {
                 kind: Kind::Abort,
                 detail: "killed by a signal".to_string(),

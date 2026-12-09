@@ -17,6 +17,7 @@ description = "Structure-aware fuzzing for the midad parser, checker and interpr
 
 [dependencies]
 midad-core = { path = "../crates/midad-core" }
+midad-native = { path = "../crates/midad-native" }
 
 [lints.clippy]
 unwrap_used = "deny"

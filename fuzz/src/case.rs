@@ -14,6 +14,9 @@ use std::path::Path;
 /// The stages a case goes through, in the order the CLI runs them.
 pub const STAGES: &[&str] = &["parse", "check", "fmt", "project", "run"];
 
+/// The compiled backends. Opt-in, because the C backend runs one `cc` per case.
+pub const BACKEND_STAGES: &[&str] = &["jit", "native"];
+
 pub struct Limits {
     pub stack_kb: usize,
     pub fuel: u64,
@@ -58,10 +61,7 @@ pub fn run_file(path: &Path, stages: &[String], limits: &Limits) -> u8 {
         .stack_size(stack)
         .spawn(move || run_stages(&src, &selected, fuel, budget_ms));
     match spawned {
-        Ok(handle) => {
-            let _ = handle.join();
-            0
-        }
+        Ok(handle) => handle.join().unwrap_or(101),
         Err(e) => {
             eprintln!("FUZZ-SKIP\tcould not start the case thread: {e}");
             2
@@ -69,24 +69,42 @@ pub fn run_file(path: &Path, stages: &[String], limits: &Limits) -> u8 {
     }
 }
 
-fn run_stages(src: &str, stages: &[String], fuel: u64, budget_ms: u64) {
+fn run_stages(src: &str, stages: &[String], fuel: u64, budget_ms: u64) -> u8 {
     for stage in stages {
         eprintln!("FUZZ-STAGE\t{stage}");
-        match stage.as_str() {
+        let code = match stage.as_str() {
             "parse" => {
                 let _ = midad_core::parse::parse(src);
+                0
             }
             "check" => {
                 let _ = midad_core::analyze(src);
+                0
             }
             "fmt" => {
                 let _ = midad_core::fmt::format_source(src);
+                0
             }
-            "project" => project(src),
-            "run" => run_program(src, fuel, budget_ms),
-            other => eprintln!("FUZZ-UNKNOWN-STAGE\t{other}"),
+            "project" => {
+                project(src);
+                0
+            }
+            "run" => {
+                run_program(src, fuel, budget_ms);
+                0
+            }
+            "jit" => crate::native::jit(src),
+            "native" => crate::native::c_backend(src, budget_ms),
+            other => {
+                eprintln!("FUZZ-UNKNOWN-STAGE\t{other}");
+                0
+            }
+        };
+        if code != 0 {
+            return code;
         }
     }
+    0
 }
 
 /// Load the case as a project entry: the same file stands in for every import

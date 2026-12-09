@@ -45,9 +45,12 @@ nothing.
 
 - No coverage guidance, so a path nothing in the generator reaches stays
   unreached.
-- The C backend, Cranelift and the native binary are not run. They need `cc` and
-  a release build of `midad-rt`; the interpreter and the checker are what a
-  broken input hits first.
+- The compiled backends are opt-in, not part of the default stages: `--stages
+  parse,check,jit,native` runs the same generated programs through Cranelift and
+  through the C backend as a real executable. The C backend costs one `cc` per
+  case, so the per-pull-request run leaves it out and the nightly job runs it.
+- `extern "C"` declarations are not generated: the language does not have them on
+  this branch yet, so a case that names one only reaches the parser's refusal.
 - The server is not run: no HTTP request is sent. `route:` blocks are parsed and
   checked, and the interpreter answers them only through `run_main`.
 - SQLite, the network and FFI are refused by name in the sandbox, so their
@@ -55,6 +58,26 @@ nothing.
 - Nothing runs with permissions: every case runs with the grants stripped, the
   same way the playground sandbox runs one.
 - No corpus of real user programs is used; the shapes are generated.
+
+## The compiled backends
+
+`--stages parse,check,jit,native` takes the same programs past the interpreter.
+
+- `jit` compiles every function through Cranelift (`midad_native::compile`). It
+  compiles and does not call: a trap in compiled code (an integer division by
+  zero, an overflowing add) traps the process by design "for now", so calling
+  every generated program would turn documented behaviour into signals.
+- `native` builds an executable with the C backend (`build_program_executable`,
+  which writes C, runs `cc` and links the runtime archive) and runs it with a
+  budget. A signal or a hang from that binary is a finding; a non-zero exit is
+  not, because a program is allowed to refuse at runtime, and a backend that
+  answers `NativeError` has refused the program rather than crashed on it.
+- About a quarter of the generated cases get this far: the rest carry a diagnostic
+  or fall outside the native subset, which is a refusal and not a finding. A
+  generator family that the backends accept every time would raise that share.
+- A machine with no C compiler prints `FUZZ-SKIP no C compiler on PATH` and the
+  stage does nothing, the way the C backend's own tests skip. It is a note, not a
+  failure.
 
 ## A finding
 
@@ -75,7 +98,9 @@ fails again, which is what a regression should look like.
 
 `.github/workflows/fuzz.yml` runs 8,000 cases at seed 1 on every pull request,
 and a fifteen-minute exploratory run at a different seed every night. Both are
-bounded, so a hang costs one timeout and not the job.
+bounded, so a hang costs one timeout and not the job. A third job, nightly only,
+runs 2,000 cases through `jit` and 200 through `native`: the C backend costs one
+`cc` per case, so its case count is small and the point is that the path runs.
 
 ## What it found, and what is still open
 

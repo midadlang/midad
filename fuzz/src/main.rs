@@ -15,6 +15,7 @@
 
 mod case;
 mod gen;
+mod native;
 mod rng;
 mod runner;
 mod shrink;
@@ -23,7 +24,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-midad-fuzz: structure-aware fuzzing for the midad parser, checker and interpreter
+midad-fuzz: structure-aware fuzzing for the midad parser, checker, interpreter and backends
 
 USAGE
   midad-fuzz run [options]        generate cases, run them, report and shrink crashes
@@ -40,13 +41,14 @@ RUN OPTIONS
   --cases N           run N cases instead
   --start-index I     start at case index I (default 0)
   --timeout-ms N      a case that outlives this is a hang (default 3000)
-  --stages LIST       parse,check,fmt,project,run (default: all of them)
+  --stages LIST       parse,check,fmt,project,run (default: all of them), plus
+                      jit and native for the Cranelift and C backends
   --stack-kb N        stack the case runs on (default 8192, the sandbox's size)
   --fuel N            interpreter step budget per case (default 200000)
   --budget-ms N       interpreter wall clock per case (default 500)
   --out DIR           where cases, reports and the summary go (default target/fuzz)
   --known FILE        signatures of known defects, reported but not failing
-                      (default: crates/midad-fuzz/known-defects.txt when present)
+                      (default: fuzz/known-defects.txt when present)
   --no-shrink         keep the generated case as found, skip minimising
   --quiet             no progress lines, only findings and the summary
 ";
@@ -360,10 +362,11 @@ fn split_stages(list: &str) -> Result<Vec<String>, String> {
         return Err("--stages names no stage".to_string());
     }
     for s in &stages {
-        if !case::STAGES.contains(&s.as_str()) {
+        if !case::STAGES.contains(&s.as_str()) && !case::BACKEND_STAGES.contains(&s.as_str()) {
             return Err(format!(
-                "unknown stage `{s}`: the stages are {}",
-                case::STAGES.join(",")
+                "unknown stage `{s}`: the stages are {} and {}",
+                case::STAGES.join(","),
+                case::BACKEND_STAGES.join(",")
             ));
         }
     }

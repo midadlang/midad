@@ -21,3 +21,12 @@ generator covers, what it does not, and how a case is turned into a report.
 `known-defects.txt` lists defects that are already open: a case that matches one
 is reported as `KNOWN` and does not fail the run. Delete a line when its defect
 is fixed.
+
+## The compiled backends
+
+`--stages parse,check,jit,native` runs the same generated programs past the
+interpreter: `jit` compiles them through Cranelift, and `native` builds a real
+executable with the C backend and runs it under a budget. The C backend costs one
+`cc` per case, so these stages are opt-in and the nightly job runs them with a
+small case count. A machine with no C compiler prints a note and the stage does
+nothing.
