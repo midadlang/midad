@@ -152,7 +152,7 @@ fn strip(src: &str) -> String {
                 j += 1;
             }
             if bytes.get(j) == Some(&'"') {
-                out.push_str(&"r".repeat(1));
+                out.push('r');
                 for _ in 0..hashes {
                     out.push('#');
                 }

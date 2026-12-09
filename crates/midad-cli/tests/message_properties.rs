@@ -63,23 +63,17 @@ fn internal_symbol(message: &str) -> Option<String> {
 /// A message that opens by naming the layer that prints it. The caller names the
 /// layer; a reason that repeats it is how a message came to say it twice.
 fn names_its_layer(message: &str) -> Option<&'static str> {
-    for layer in ["the C backend", "Cranelift", "native backend", "the interpreter"] {
-        if message.starts_with(layer) {
-            return Some(layer);
-        }
-    }
-    None
+    ["the C backend", "Cranelift", "native backend", "the interpreter"]
+        .into_iter()
+        .find(|layer| message.starts_with(layer))
 }
 
 /// The shape of a welded sentence: a suffix appended to a clause that is already
 /// complete, or a parenthesis opened inside another one.
 fn weld(message: &str) -> Option<&'static str> {
-    for marker in ["is not supported there", "in native subset: ", ") ("] {
-        if message.contains(marker) {
-            return Some(marker);
-        }
-    }
-    None
+    ["is not supported there", "in native subset: ", ") ("]
+        .into_iter()
+        .find(|marker| message.contains(marker))
 }
 
 #[test]
