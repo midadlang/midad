@@ -39,7 +39,7 @@ pub const BUILTIN_NAMES: &[&str] = &[
     "int_or", "float_or", "float", "float.fixed", "abs", "min", "max", "round", "floor", "ceil", "print", "push", "at", "idiv", "set_at", "remove_at", "get", "has", "put",
     "del", "keys", "Some", "Ok", "Err", "is_some", "is_none", "unwrap_or", "is_ok", "is_err", "json.parse",
     "json.at", "json.stringify", "respond", "respond_html", "eval_source", "split", "trim", "contains", "is_null",
-    "type_of", "chars", "join", "upper", "lower", "replace", "substr", "sort", "starts_with", "ends_with", "lines", "db.open",
+    "type_of", "chars", "join", "upper", "lower", "replace", "substr", "sort", "starts_with", "ends_with", "lines", "at_or", "sort_by", "db.open",
     "db.close", "db.query", "db.exec", "db.begin", "db.commit", "db.rollback", "crypto.sha256",
     "crypto.hmac_sha256", "crypto.pbkdf2_sha256", "hex.encode", "hex.decode", "random.hex", "time.now", "time.iso",
     "time.date", "time.parse", "time.add_days", "fs.read", "fs.write", "env.get",
@@ -96,6 +96,9 @@ pub fn builtin(name: &str) -> Option<(Vec<&'static [Type]>, Type)> {
         "print" => (vec![ALL], Void),
         "push" => (vec![&[List], ALL], Void),
         "at" => (vec![&[List], &[Int]], Any),
+        // The escape hatch for `at`, which stops the program on an index outside
+        // the list: the default comes back instead.
+        "at_or" => (vec![&[List], &[Int], ALL], Any),
         "idiv" => (vec![&[Int], &[Int]], Int),
         "set_at" => (vec![&[List], &[Int], ALL], Void),
         "remove_at" => (vec![&[List], &[Int]], Any),
@@ -134,6 +137,10 @@ pub fn builtin(name: &str) -> Option<(Vec<&'static [Type]>, Type)> {
         "replace" => (vec![&[Str], &[Str], &[Str]], Str),
         "substr" => (vec![&[Str], &[Int], &[Int]], Str),
         "sort" => (vec![&[List]], Void),
+        // Sorts in place by a named field on each map, because the language has no
+        // closures to pass a key. Refused when a field is missing or the values are
+        // not one comparable type.
+        "sort_by" => (vec![&[List], &[Str]], Void),
         "starts_with" => (vec![&[Str], &[Str]], Bool),
         "ends_with" => (vec![&[Str], &[Str]], Bool),
         // The other half of `split`: a file read as text, one line per element,
