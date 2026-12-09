@@ -20,6 +20,7 @@ do yet. When a page and the code disagree, the code wins and the page is a bug.
 | [LLM-BRIEF.md](LLM-BRIEF.md) | The language in one page, for writing programs |
 | [LIMITS.md](LIMITS.md) | What does not work yet, and what the caps are |
 | [DIAGNOSTICS.md](DIAGNOSTICS.md) | Every diagnostic code and the machine-readable form |
+| [EDITORS.md](EDITORS.md) | The language server: what an editor does with a midad file while you type, and the Neovim and VS Code setup |
 | [NATIVE.md](NATIVE.md) | How a native binary is built and what it needs |
 | [DATABASE.md](DATABASE.md), [SQLITE.md](SQLITE.md) | The database layer: what exists and the design behind it |
 | [DEPENDENCIES.md](DEPENDENCIES.md) | What a dependency is without a registry, what `midad.lock` records, what `vendor --update` does and what `check` refuses |

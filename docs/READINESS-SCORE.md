@@ -2,7 +2,7 @@
 
 One number for how close midad is to being a language you can put in front of someone else, and the working behind it. Six dimensions, fixed weights that add to 100. Every dimension is a short list of checks, each worth a fixed number of points, and each check prints what it measured and the file it measured it in. The score is the sum of the rows. Nothing here is a feeling, and nothing is rounded to make a round number.
 
-## 66.86 of 100
+## 68.86 of 100
 
 | dimension | weight | score | what it asks |
 | --- | ---: | ---: | --- |
@@ -10,11 +10,11 @@ One number for how close midad is to being a language you can put in front of so
 | Documentation | 15 | 14.86 | can someone learn the language from the site, and is it still true |
 | Tests and CI | 15 | 12 | does the suite catch what breaks, and does a gate stop it |
 | The language surface | 20 | 12.5 | can the language express the programs people write |
-| Tooling | 15 | 9.5 | diagnostics, a formatter, an editor, a playground |
+| Tooling | 15 | 11.5 | diagnostics, a formatter, an editor, a playground |
 | Ecosystem | 20 | 6 | does anyone who is not us use it |
-| **total** | **100** | **66.86** | |
+| **total** | **100** | **68.86** | |
 
-The arithmetic, in one line: 12 + 14.86 + 12 + 12.5 + 9.5 + 6 = 66.86.
+The arithmetic, in one line: 12 + 14.86 + 12 + 12.5 + 11.5 + 6 = 68.86.
 
 A check earns the share of its points its measurement supports, and a check that cannot be counted earns nothing and says so in its row; no dimension is renormalised to hide a hole. The external numbers - stars, downloads, dependents - were read on 2026-12-06 and every one carries the URL it came from in `docs/readiness-external.json`.
 
@@ -39,7 +39,7 @@ A check earns the share of its points its measurement supports, and a check that
 | check | measured, and where it came from | earned |
 | --- | --- | ---: |
 | page validation | every page is checked for one H1, a description, a canonical URL, a table header, a language on every code block and a link target that exists, and the site workflow builds twice and compares the bytes (`website/build.py`, `.github/workflows/pages.yml`) | 3 of 3 |
-| examples executed | 113 examples across the site's pages, each run at build time with its output compared against the text printed next to it (`website/content/`, `website/build.py`) | 3 of 3 |
+| examples executed | 121 examples across the site's pages, each run at build time with its output compared against the text printed next to it (`website/content/`, `website/build.py`) | 3 of 3 |
 | reference generated from the compiler | 5 reference pages from `midad spec` and `midad explain`, one page per diagnostic code (95 codes), and the CLI page from the binary's own usage text (`website/build.py` (`build_generated`), `midad spec --json`, `midad explain --json`) | 3 of 3 |
 | surface and gaps covered | 18 of 18 capabilities have a page; 8 of 10 gaps are named in docs/LIMITS.md (not named there: time zones and local time, structured diagnostics in JSON for editors) (`website/content/`, `docs/LIMITS.md`) | 1.86 of 2 |
 | claims tested | 10 claim tests in `docs_claims.rs` (permissions, sentences, links), and 4 test files that hold a document to the thing that generates it (`crates/midad-cli/tests/`) | 2 of 2 |
@@ -54,7 +54,7 @@ A check earns the share of its points its measurement supports, and a check that
 
 | check | measured, and where it came from | earned |
 | --- | --- | ---: |
-| suite size | 693 tests in 68 integration files; 13664 test lines against 28060 lines of Rust outside `tests/` (0.49 lines per line) (`crates/*/tests/`, `crates/*/src/`) | 4 of 4 |
+| suite size | 697 tests in 69 integration files; 13925 test lines against 28422 lines of Rust outside `tests/` (0.49 lines per line) (`crates/*/tests/`, `crates/*/src/`) | 4 of 4 |
 | gates on every push | 10 of 10: clippy, warnings as errors, the whole test suite, native-handler parity, framework copies identical, example parity across backends, the permission corpus, the site build and its determinism, every prerendered page is visible, the eval reference solutions, the committed site page is the export of site.md (`.github/workflows/ci.yml`, `.github/workflows/pages.yml`) | 4 of 4 |
 | a second operating system | the macOS job runs clippy and the whole suite with no `continue-on-error`, so a macOS-only failure fails the run (`.github/workflows/ci.yml` (`test-macos`)) | 3 of 3 |
 | coverage | no coverage tool is configured (`.github/workflows/`, `Cargo.toml`) | 0 of 2 |
@@ -74,7 +74,7 @@ A check earns the share of its points its measurement supports, and a check that
 
 **How to move it.** The ten absent items are the roadmap's own list. Records, generics and closures are worth the most because each one unblocks programs the language cannot express today; a package manager with a lockfile is what turns `vendor` into something a stranger can depend on.
 
-## 5. Tooling - 9.5 of 15
+## 5. Tooling - 11.5 of 15
 
 **Bands**, as a share of the 15 points. **0-25** a compiler with messages. **25-50** stable diagnostic codes and a formatter. **50-75** that, plus an editor integration that diagnoses and a playground a stranger can try in a browser. **75-100** all four, published, and tested.
 
@@ -82,12 +82,12 @@ A check earns the share of its points its measurement supports, and a check that
 | --- | --- | ---: |
 | diagnostics | 95 codes, 93 of them named by a test, one page per code; no JSON form (`docs/ROADMAP.md` says it is not built) (`crates/midad-core/`, `crates/midad-cli/tests/error_codes.rs`, `midad explain --json`) | 3.5 of 4 |
 | formatter | `midad fmt` and `midad fmt --check`; page yes, directory test yes (`website/content/cli/fmt.md`, `crates/midad-cli/tests/fmt_dir.rs`) | 3 of 3 |
-| language server | none: `docs/LIMITS.md` says nothing in an editor diagnoses, completes or hovers (`docs/LIMITS.md`, `editors/`) | 0 of 4 |
+| language server | `crates/midad-lsp` publishes the checker's diagnostics over stdio on `didOpen`, `didChange` and `didClose`; no completion, hover, code actions or formatting, and no editor client shipped for it (`crates/midad-lsp/`, `docs/EDITORS.md`) | 2 of 4 |
 | playground | a playground page is published (`website/content/playground.md`) | 2 of 2 |
 | editor grammar | a TextMate grammar and a language configuration in `editors/vscode/`, installed by copying the folder; not published to the marketplace (`editors/vscode/`) | 1 of 2 |
-| **dimension** | **the rows above, added up** | **9.5 of 15** |
+| **dimension** | **the rows above, added up** | **11.5 of 15** |
 
-**How to move it.** A language server is the largest single gap on this page: 4 points, and nothing partial about it. The playground is published and earns its two points; the editor grammar still earns half until it is published to the marketplace.
+**How to move it.** The language server diagnoses and does nothing else: completion, hover, code actions and formatting are the two points still on that row, and a VS Code client that starts it is what makes it visible in the editor most people use. The playground is published and earns its two points; the editor grammar earns half until it is published to the marketplace.
 
 ## 6. Ecosystem - 6 of 20
 

@@ -755,6 +755,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "midad-lsp"
+version = "0.7.0"
+dependencies = [
+ "midad-core",
+ "serde_json",
+]
+
+[[package]]
 name = "midad-native"
 version = "0.7.0"
 dependencies = [
