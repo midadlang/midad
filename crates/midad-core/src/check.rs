@@ -39,7 +39,7 @@ pub const BUILTIN_NAMES: &[&str] = &[
     "int_or", "float_or", "float", "float.fixed", "abs", "min", "max", "round", "floor", "ceil", "print", "push", "at", "idiv", "set_at", "remove_at", "get", "has", "put",
     "del", "keys", "Some", "Ok", "Err", "is_some", "is_none", "unwrap_or", "is_ok", "is_err", "json.parse",
     "json.at", "json.stringify", "respond", "respond_html", "eval_source", "split", "trim", "contains", "is_null",
-    "type_of", "chars", "join", "upper", "lower", "replace", "substr", "sort", "starts_with", "ends_with", "lines", "at_or", "sort_by", "db.open",
+    "type_of", "chars", "join", "upper", "lower", "replace", "substr", "sort", "starts_with", "ends_with", "lines", "url_encode", "url_decode", "at_or", "sort_by", "db.open",
     "db.close", "db.query", "db.exec", "db.begin", "db.commit", "db.rollback", "crypto.sha256",
     "crypto.hmac_sha256", "crypto.pbkdf2_sha256", "hex.encode", "hex.decode", "random.hex", "time.now", "time.iso",
     "time.date", "time.parse", "time.add_days", "fs.read", "fs.write", "env.get",
@@ -181,6 +181,12 @@ pub fn builtin(name: &str) -> Option<(Vec<&'static [Type]>, Type)> {
         "sort_by" => (vec![&[List], &[Str]], Void),
         "starts_with" => (vec![&[Str], &[Str]], Bool),
         "ends_with" => (vec![&[Str], &[Str]], Bool),
+        // Percent-encoding for a query string or a path segment: the unreserved
+        // set passes through and every other byte becomes %XX, uppercase. The
+        // decoder is its inverse and reads `+` as a space, which is what a
+        // query string means by it.
+        "url_encode" => (vec![&[Str]], Str),
+        "url_decode" => (vec![&[Str]], Str),
         // The other half of `split`: a file read as text, one line per element,
         // with the `\r` of a CRLF file already off and no empty last line for a
         // file that ends in a newline.
