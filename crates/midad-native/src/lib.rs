@@ -70,14 +70,32 @@ pub enum NativeError {
 impl std::fmt::Display for NativeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            NativeError::Unsupported(m) => write!(f, "unsupported in native subset: {m}"),
-            NativeError::Backend(m) => write!(f, "native backend error: {m}"),
+            // Each message is the reason on its own, and the caller says which
+            // backend refused and what the build did about it. A prefix here
+            // put "unsupported in native subset: " in front of messages that
+            // already end "in native subset", and "native backend error: " in
+            // front of a compiler error that names its own file and line.
+            NativeError::Unsupported(m) | NativeError::Backend(m) => write!(f, "{m}"),
             NativeError::UnknownFunction(m) => write!(f, "unknown native function: {m}"),
         }
     }
 }
 
 impl std::error::Error for NativeError {}
+
+/// A function's name as the source writes it.
+///
+/// A command compiles under a symbol name (`midad_cmd_remote`). A refusal that
+/// asks someone to change their program has to name the function their program
+/// has, so the compiled prefix never reaches a message.
+fn source_name(name: &str) -> &str {
+    // The whole-program entry is a name the compiler makes up for `exec`, not a
+    // function anyone wrote, so it is left out of the message rather than shown.
+    if name == "midad_program_main" {
+        return "";
+    }
+    name.strip_prefix("midad_cmd_").unwrap_or(name)
+}
 
 /// Value carried through compilation: a Cranelift value plus its midad type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2544,7 +2562,12 @@ fn compile_into<M: Module>(
                     // The message says what the backend cannot do; without the
                     // function it is impossible to find (#38).
                     NativeError::Unsupported(m) => {
-                        NativeError::Unsupported(format!("{m} (in function `{}`)", f.name))
+                        let name = source_name(f.name);
+                        if name.is_empty() {
+                            NativeError::Unsupported(m)
+                        } else {
+                            NativeError::Unsupported(format!("{m} (in function `{name}`)"))
+                        }
                     }
                     other => other,
                 })?;

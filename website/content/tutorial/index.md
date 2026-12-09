@@ -357,11 +357,10 @@ could not compile:
 
 ```console
 $ midad build report.md --native-all -o report
-no native build for this program: the C backend does not cover it (the C backend
-does not cover this yet: argument 1 of `split` has the wrong type is not
-supported there), and the Cranelift backend refused it too (unsupported in
-native subset: call to non-native function json.parse in native subset (in
-function `midad_cmd_remote`)); `midad run` runs it in the interpreter
+no native build for this program: the C backend does not cover it: argument 1
+of `split` has the wrong type; the Cranelift backend refused it too: call to
+non-native function json.parse in native subset (in function `remote`);
+`midad run` runs it in the interpreter
 ```
 
 The server is the same story from a different direction. Routes stay
