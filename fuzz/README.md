@@ -7,11 +7,11 @@ interpreter in its own process, and reports a panic, a hang or a signal with the
 smallest input that still reproduces it.
 
 ```sh
-cargo run -p midad-fuzz -- run --seconds 60     # generate, run, shrink, report
-cargo run -p midad-fuzz -- run --cases 20000 --seed 1 --quiet
-cargo run -p midad-fuzz -- gen --seed 1 --index 44    # the case, to reproduce one
-cargo run -p midad-fuzz -- replay --file case.md      # what each stage said
-cargo run -p midad-fuzz -- stats --cases 5000         # how far generated cases get
+cargo run --manifest-path fuzz/Cargo.toml -- run --seconds 60     # generate, run, shrink, report
+cargo run --manifest-path fuzz/Cargo.toml -- run --cases 20000 --seed 1 --quiet
+cargo run --manifest-path fuzz/Cargo.toml -- gen --seed 1 --index 44    # the case, to reproduce one
+cargo run --manifest-path fuzz/Cargo.toml -- replay --file case.md      # what each stage said
+cargo run --manifest-path fuzz/Cargo.toml -- stats --cases 5000         # how far generated cases get
 ```
 
 Exit status is 0 when nothing new crashed, 1 when something did, and 2 when the

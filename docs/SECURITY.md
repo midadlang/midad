@@ -240,7 +240,7 @@ exact commit it points at. 0.2.2 was tagged the same way: on `76cf59d`, `ci`
 
 - **No coverage-guided fuzzing.** `fuzz_lite.rs`, `fuzz_mutate.rs` and
   `fuzz_structured.rs` run a deterministic, seeded pass over the parser, checker
-  and interpreter on every test run, and a panic fails the test. `crates/midad-fuzz`
+  and interpreter on every test run, and a panic fails the test. `fuzz/`
   adds a bounded structure-aware pass that runs each generated program in its own
   process, so a panic, a hang and a signal are findings rather than a diagnostic
   ([FUZZING.md](FUZZING.md)). There is no libFuzzer or AFL target and no corpus,

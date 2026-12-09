@@ -147,7 +147,10 @@ here.
   stack and aborted the process. A long flat chain counts one level per
   operator, so `1 + 1 + ...` past 256 terms is the same diagnostic: it never
   nests, but it is a tree that deep, and the checker and the interpreter walk
-  that tree by recursion.
+  that tree by recursion. An `html:NAME` template nests at most 64 levels,
+  because indentation is the nesting and the template compiler recurses once per
+  level: deeper is a diagnostic (`E0253`), where before about 1,644 levels
+  overflowed an 8 MiB stack and aborted the process in the parse stage.
 
 ## Network
 

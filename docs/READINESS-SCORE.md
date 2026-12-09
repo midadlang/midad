@@ -54,11 +54,11 @@ A check earns the share of its points its measurement supports, and a check that
 
 | check | measured, and where it came from | earned |
 | --- | --- | ---: |
-| suite size | 693 tests in 68 integration files; 13664 test lines against 28060 lines of Rust outside `tests/` (0.49 lines per line) (`crates/*/tests/`, `crates/*/src/`) | 4 of 4 |
+| suite size | 697 tests in 69 integration files; 13737 test lines against 28078 lines of Rust outside `tests/` (0.49 lines per line) (`crates/*/tests/`, `crates/*/src/`) | 4 of 4 |
 | gates on every push | 10 of 10: clippy, warnings as errors, the whole test suite, native-handler parity, framework copies identical, example parity across backends, the permission corpus, the site build and its determinism, every prerendered page is visible, the eval reference solutions, the committed site page is the export of site.md (`.github/workflows/ci.yml`, `.github/workflows/pages.yml`) | 4 of 4 |
 | a second operating system | the macOS job runs clippy and the whole suite with no `continue-on-error`, so a macOS-only failure fails the run (`.github/workflows/ci.yml` (`test-macos`)) | 3 of 3 |
 | coverage | no coverage tool is configured (`.github/workflows/`, `Cargo.toml`) | 0 of 2 |
-| fuzzing | 3 structured-mutation test files (fuzz_lite.rs, fuzz_mutate.rs, fuzz_structured.rs); no coverage-guided fuzzer (`crates/midad-core/tests/`) | 1 of 2 |
+| fuzzing | 3 structured-mutation test files (fuzz_lite.rs, fuzz_mutate.rs, fuzz_structured.rs); no coverage-guided fuzzer (the harness in `fuzz/` builds its own cases) (`crates/midad-core/tests/`, `fuzz/`) | 1 of 2 |
 | **dimension** | **the rows above, added up** | **12 of 15** |
 
 **How to move it.** Add a coverage measurement (`cargo llvm-cov` or `tarpaulin`) so the share of the code the suite reaches is a number instead of a guess: that is the two points sitting at zero. Fuzzing is three structured-mutation test files, and a coverage-guided fuzzer would earn the other point.

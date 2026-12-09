@@ -500,13 +500,22 @@ def tests_checks(ext):
 
     fuzz_files = [name for name in os.listdir(os.path.join(ROOT, "crates", "midad-core", "tests"))
                   if name.startswith("fuzz")]
-    cargo_fuzz = exists("fuzz") or "cargo-fuzz" in workflows
+    # A cargo-fuzz target is `fuzz/fuzz_targets/*.rs` driven by libfuzzer-sys, not
+    # any directory named `fuzz`: the harness in `fuzz/` here builds its own cases
+    # and is not coverage-guided, so counting the directory would earn a point for
+    # something the repository does not have.
+    fuzz_targets = []
+    targets_dir = os.path.join(ROOT, "fuzz", "fuzz_targets")
+    if os.path.isdir(targets_dir):
+        fuzz_targets = [name for name in os.listdir(targets_dir) if name.endswith(".rs")]
+    cargo_fuzz = bool(fuzz_targets) or "cargo-fuzz" in workflows
     fuzzing = Check(
         "fuzzing",
         2,
         f"{len(fuzz_files)} structured-mutation test files ({', '.join(sorted(fuzz_files))}); "
-        + ("a cargo-fuzz target exists" if cargo_fuzz else "no coverage-guided fuzzer"),
-        "`crates/midad-core/tests/`",
+        + ("a cargo-fuzz target exists" if cargo_fuzz
+           else "no coverage-guided fuzzer (the harness in `fuzz/` builds its own cases)"),
+        "`crates/midad-core/tests/`, `fuzz/`",
         2 if cargo_fuzz else (1 if fuzz_files else 0),
     )
     return [size, gating, second_os, coverage, fuzzing]

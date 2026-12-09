@@ -755,13 +755,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "midad-fuzz"
-version = "0.7.0"
-dependencies = [
- "midad-core",
-]
-
-[[package]]
 name = "midad-native"
 version = "0.7.0"
 dependencies = [

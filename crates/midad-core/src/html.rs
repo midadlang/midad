@@ -93,11 +93,19 @@ pub enum Node<'a> {
 /// and the byte offset of the text in the file (for diagnostics).
 pub type Line<'a> = (&'a str, usize, usize);
 
+/// Deepest template nesting allowed. Indentation is the nesting, so the depth is
+/// a number the source carries without the source being long, and the compiler
+/// recurses once per level: before this cap, a template nested about 1,644
+/// levels deep overflowed an 8 MiB stack in the parse stage and aborted the
+/// process (407 levels did it on 2 MiB). 64 is the same order as the parser's
+/// block cap, and a page nested deeper than that is one a person cannot read.
+pub const MAX_TEMPLATE_DEPTH: usize = 64;
+
 /// Compile the raw lines of an `html:NAME` block into nodes. Every syntax
 /// error is reported here, at parse time, not at render time.
 pub fn compile<'a>(lines: &[Line<'a>]) -> Result<Vec<Node<'a>>, String> {
     let mut i = 0;
-    let nodes = block(lines, &mut i, 0)?;
+    let nodes = block(lines, &mut i, 0, 0)?;
     if i < lines.len() {
         let (text, _, _) = lines[i];
         return Err(format!("`{text}` is indented less than the line before it"));
@@ -105,7 +113,17 @@ pub fn compile<'a>(lines: &[Line<'a>]) -> Result<Vec<Node<'a>>, String> {
     Ok(nodes)
 }
 
-fn block<'a>(lines: &[Line<'a>], i: &mut usize, min_indent: usize) -> Result<Vec<Node<'a>>, String> {
+fn block<'a>(lines: &[Line<'a>], i: &mut usize, min_indent: usize, depth: usize) -> Result<Vec<Node<'a>>, String> {
+    if *i >= lines.len() {
+        return Ok(Vec::new());
+    }
+    if depth >= MAX_TEMPLATE_DEPTH {
+        let line = lines.get(*i).map(|l| l.0.trim()).unwrap_or("this line");
+        return Err(format!(
+            "a template nests at most {MAX_TEMPLATE_DEPTH} levels, and `{line}` is deeper: indentation is the nesting, \
+             so render the inner part from the program with a second `html:NAME` block"
+        ));
+    }
     let mut out: Vec<Node<'a>> = Vec::new();
     // Every line in one block sits at the same indentation; anything else is a
     // mistake worth reporting, not something to guess at.
@@ -143,12 +161,12 @@ fn block<'a>(lines: &[Line<'a>], i: &mut usize, min_indent: usize) -> Result<Vec
             let skip = 3 + (rest.len() - rest.trim_start().len());
             let cond = parse_expr(cond_text, off + skip)
                 .map_err(|d| format!("in `if {cond_text}`: {}", d.message))?;
-            let then = block(lines, i, indent + 1)?;
+            let then = block(lines, i, indent + 1, depth + 1)?;
             let mut els = Vec::new();
             if let Some((t2, ind2, _)) = lines.get(*i) {
                 if *ind2 == indent && t2.trim() == "else" {
                     *i += 1;
-                    els = block(lines, i, indent + 1)?;
+                    els = block(lines, i, indent + 1, depth + 1)?;
                 }
             }
             out.push(Node::If { cond, then, els });
@@ -174,7 +192,7 @@ fn block<'a>(lines: &[Line<'a>], i: &mut usize, min_indent: usize) -> Result<Vec
             let iter_off = off + 4 + p + 4 + lead;
             let iter = parse_expr(iter_text, iter_off)
                 .map_err(|d| format!("in `for {var} in {iter_text}`: {}", d.message))?;
-            let body = block(lines, i, indent + 1)?;
+            let body = block(lines, i, indent + 1, depth + 1)?;
             if body.is_empty() {
                 return Err(format!("`for {var} in {iter_text}` has no body: indent its children under it"));
             }
@@ -182,7 +200,7 @@ fn block<'a>(lines: &[Line<'a>], i: &mut usize, min_indent: usize) -> Result<Vec
             continue;
         }
         let el = parse_element(line, off)?;
-        let children = block(lines, i, indent + 1)?;
+        let children = block(lines, i, indent + 1, depth + 1)?;
         if !children.is_empty() && VOID.contains(&el.tag) {
             return Err(format!("`{}` cannot have children", el.tag));
         }

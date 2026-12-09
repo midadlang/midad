@@ -1,18 +1,18 @@
 # Fuzzing
 
-`crates/midad-fuzz` is the harness. It generates programs, runs each one through
+`fuzz/` is the harness, its own workspace: it is a test tool, not part of the language, so it is out of the root workspace build and out of the production line count the scoreboard reads. It generates programs, runs each one through
 the parser, the checker, the formatter, the project loader and the interpreter in
 its own process, and reports a panic, a hang or a signal instead of letting it
 pass as a diagnostic. It is not a coverage-guided fuzzer: there is no libFuzzer
 target and no corpus, which is still a gap in [SECURITY.md](SECURITY.md).
 
 ```sh
-cargo run -p midad-fuzz -- run --seconds 60
-cargo run -p midad-fuzz -- run --cases 20000 --seed 1 --quiet   # what CI runs on a PR
-cargo run -p midad-fuzz -- gen --seed 1 --index 44              # print one case
-cargo run -p midad-fuzz -- replay --file case.md                # what each stage said
-cargo run -p midad-fuzz -- shrink --file case.md                # the smallest input
-cargo run -p midad-fuzz -- stats --cases 5000                   # how far cases get
+cargo run --manifest-path fuzz/Cargo.toml -- run --seconds 60
+cargo run --manifest-path fuzz/Cargo.toml -- run --cases 20000 --seed 1 --quiet   # what CI runs on a PR
+cargo run --manifest-path fuzz/Cargo.toml -- gen --seed 1 --index 44              # print one case
+cargo run --manifest-path fuzz/Cargo.toml -- replay --file case.md                # what each stage said
+cargo run --manifest-path fuzz/Cargo.toml -- shrink --file case.md                # the smallest input
+cargo run --manifest-path fuzz/Cargo.toml -- stats --cases 5000                   # how far cases get
 ```
 
 ## What it generates
@@ -77,15 +77,17 @@ fails again, which is what a regression should look like.
 and a fifteen-minute exploratory run at a different seed every night. Both are
 bounded, so a hang costs one timeout and not the job.
 
-## Known defects, as of 2026-12-09
+## What it found, and what is still open
 
-- An `html:NAME` template nested about 1,644 levels deep overflows an 8 MiB stack
-  in the parse stage, and the process aborts instead of answering with a
-  diagnostic. 407 levels do it on a 2 MiB stack. Indentation is the nesting, so
-  the depth is a number the source carries without the source being long, and
-  neither the expression cap (256) nor the block cap (64) applies to it.
-  Reproduced through `project::load` as well.
-- Two `for` loops in two different blocks of one file are refused with E0203
+- **Fixed: a template nested deep enough to overflow the stack.** An `html:NAME`
+  template nested about 1,644 levels deep overflowed an 8 MiB stack in the parse
+  stage and aborted the process (407 levels on a 2 MiB stack, 8,583 in a release
+  build), through `project::load` as well. Indentation is the nesting, so the
+  depth was a number the source carried without the source being long. The cap is
+  `html::MAX_TEMPLATE_DEPTH` (64 levels), and
+  `crates/midad-core/tests/template_depth.rs` holds a case at the cap and one
+  past it.
+- **Open, not a crash: two `for` loops in two different blocks of one file are refused with E0203
   (`__for_i1` is already declared in this scope): the parser desugars each loop
   into `__for_i1`/`__for_l1` numbered per block, and the checker sees the second
   as a redeclaration. Not a crash, so the harness does not fail on it; found by
