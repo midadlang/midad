@@ -158,6 +158,25 @@ fn a_template_hole_with_a_string_literal_agrees() {
     agree_source("html-hole-string-literal", src.to_string(), false);
 }
 
+/// An element read with `at` on the left of `+` (issue #132). The C backend
+/// reported the expression as a dynamic `MxVal` while its lowering had already
+/// turned it into a `MxStr *`, so the generated C passed an `MxStr *` to
+/// `mx_rv` and did not compile. The element's type is the other side's.
+#[test]
+fn a_list_element_on_the_left_of_a_plus_agrees() {
+    agree(
+        "at-plus",
+        "let xs = [\"a\", \"b\"];\n\
+         print(at(xs, 0) + \"v\");\n\
+         print(\"v=\" + at(xs, 1));\n\
+         let ns = [1, 2];\n\
+         print(str(at(ns, 0) + 1));\n\
+         print(str(at(ns, 1) * 3));\n\
+         let m = {\"k\": \"z\"};\n\
+         print(unwrap_or(get(m, \"k\"), \"none\") + \"!\");",
+    );
+}
+
 const MIN: &str = "let x = 0 - 9223372036854775807 - 1;";
 
 #[test]

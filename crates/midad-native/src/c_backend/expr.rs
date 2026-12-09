@@ -27,10 +27,27 @@ impl<'a> Emitter<'a> {
                 }),
             ExprKind::Unary(UnOp::Not, _) => Ok(Cty::Bool),
             ExprKind::Unary(UnOp::Neg, inner) => self.ty(inner),
-            ExprKind::Binary(op, l, _) => match op {
+            ExprKind::Binary(op, l, r) => match op {
                 BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::And | BinOp::Or => Ok(Cty::Bool),
                 BinOp::Div => Ok(Cty::Float),
-                _ => Ok(self.ty(l)?),
+                // A dynamic value (an element read with `at`, a `get`, an
+                // option binding) takes the type of the other side, and two
+                // dynamic values are numbers. This has to say what the
+                // lowering actually emits: reporting the left operand's
+                // `MxVal` declared a boxed slot for an expression the lowering
+                // had already made a `MxStr *`, so the generated C did not
+                // compile (issue #132).
+                _ => {
+                    let lt = self.ty(l)?;
+                    let rt = self.ty(r)?;
+                    Ok(if lt != Cty::Val {
+                        lt
+                    } else if rt != Cty::Val {
+                        rt
+                    } else {
+                        Cty::Int
+                    })
+                }
             },
             ExprKind::List(_) => Ok(Cty::List),
             ExprKind::Map(_) => Ok(Cty::Map),

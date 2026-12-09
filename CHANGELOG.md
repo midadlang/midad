@@ -138,6 +138,15 @@ The release that makes the checker say what to write. Most of it is messages: a 
   disagreement on any path fails the build.
 ### Fixed
 
+- An element read with `at` on the left of `+` builds on the C backend.
+  `at(xs, 0) + "v"` printed `av` under `midad run` and failed with `--backend
+  c`: the emitter called the expression a boxed `MxVal` while the code it had
+  already generated for `+` was a `MxStr *`, so `mx_rv` was handed the wrong
+  type and `cc` stopped on a generated line that names nothing in the source.
+  A dynamic value now takes the type of the other operand, which is what the
+  lowering was doing all along. Nothing to do; wrapping the element in
+  `str(...)` still works.
+
 - A `before` block can call an imported module function. It was `E0242: unknown
   function` there and fine in a route body and in a function body, because the
   pass that resolves `module.fn` names never walked `before` blocks.
