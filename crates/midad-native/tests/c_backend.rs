@@ -38,6 +38,38 @@ fn unique_dir(tag: &str) -> PathBuf {
     dir
 }
 
+/// A `boolean` crosses as a C `int` holding 0 or 1, which is what the build side
+/// promises a linked function. The prototype is the contract, so it is checked
+/// as text: calling it would need a real object to link, which the build half
+/// supplies.
+#[test]
+fn a_boolean_extern_is_declared_as_a_c_int() {
+    let src: &'static str = Box::leak(
+        "---\nmidad: \"0.1\"\nmodule: t\npermissions:\n  ffi: [\"is_even\", \"toggle\"]\n---\n```fn\nextern \"C\" fn is_even(n: number): boolean;\nextern \"C\" fn toggle(flag: boolean): boolean;\n```\n```exec\nprint(1);\n```\n"
+            .to_string()
+            .into_boxed_str(),
+    );
+    let program = analyze(src);
+    let c = midad_native::c_backend::emit_program_c(&program, true).expect("emit C");
+    assert!(
+        c.contains("extern int is_even(long a0);"),
+        "a number crosses as a long and a boolean returns as an int: {}",
+        c.lines().filter(|l| l.contains("is_even")).collect::<Vec<_>>().join(" | ")
+    );
+    assert!(
+        c.contains("extern int toggle(int a0);"),
+        "a boolean argument crosses as a C int: {}",
+        c.lines().filter(|l| l.contains("toggle")).collect::<Vec<_>>().join(" | ")
+    );
+    if cc_available() {
+        // and the prototype has to compile inside the generated file, not just
+        // read right on its own
+        let dir = unique_dir("extern-bool");
+        let out = dir.join("prog");
+        midad_native::c_backend::build_program_c(&program, out.to_str().expect("utf-8")).expect("build via C");
+    }
+}
+
 /// Compile `body` through the C backend, run it, and return its stdout.
 fn run_c(body: &str) -> Option<String> {
     if !cc_available() {

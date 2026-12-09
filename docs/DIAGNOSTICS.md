@@ -130,6 +130,10 @@ at the call site and carries its own advice.
 | `E0140` | error | signature must look like `(number, float) -> float` | write the signature as `(number, float) -> float`: the parameter types in brackets, then `->`, then the return type |
 | `E0141` | error | unknown native field; expected lib, symbol or sig | a `native` block takes `lib:`, `symbol:` and `sig:`, and nothing else |
 | `E0142` | error | native block needs both `lib:` and `symbol:` | a `native` block needs `lib:` naming the library and `symbol:` naming the function |
+| `E0143` | error | an extern declaration is `extern "C" fn name(param: type): ret;` | write `extern "C" fn name(param: type): return_type;` in a `fn` block |
+| `E0144` | error | an extern declaration needs a parameter list, `fn name()` | write the parameter list, empty as `fn name()`, and close it |
+| `E0145` | error | an extern declaration ends with `: return_type;` or `;` for void | end the declaration with `: type;`, or `;` when nothing comes back |
+| `E0146` | error | `as` takes the linked symbol in quotes, `as "my_symbol"` | write the C symbol in quotes after `as` |
 | `E0150` | error | unknown ai:intent field; expected name, input, output, prompt or fallback | an `ai:intent` block takes `name:`, `input:`, `output:`, `prompt:` and `fallback:` |
 | `E0151` | error | ai:intent needs `name:`, `output:` and `prompt:` | add the three required keys: `name:`, `output:` and `prompt:` |
 | `E0160` | error | invalid variable name `{name}` | use letters, digits and underscores, starting with a letter; a name cannot start with a digit |
@@ -191,6 +195,7 @@ at the call site and carries its own advice.
 | `E0303` | error | routes require the `listen` permission | add `listen: ["127.0.0.1:8080"]` under `permissions:` in the frontmatter |
 | `E0304` | error | `persist: {p}` needs both `fs_read` and `fs_write` permission for that path | add "{p}" to `fs_read` and `fs_write` |
 | `E0305` | error | `static: "{dir}"` serves a directory, so it needs an `fs_read` grant that covers it | add `fs_read: ["{dir}/"]` under `permissions:` in the frontmatter |
+| `E0306` | error | argument {n} of `{}` is a `{}`, and a `{}` cannot cross into C (or: `{}` returns a `{}`, and a `{}` cannot cross back from C) | an `extern "C"` signature takes `number`, `float` and `boolean`: a string has no C conversion yet |
 | `E0310` | error | import cycle: {} | a file cannot import itself, directly or through another file |
 | `E0311` | error | cannot read an imported file | check that the path in `imports:` is relative to this file and that the file exists |
 | `E0312` | error | two imported files are both module `{alias}` | `{other_path}` and `{}`; import one of them `as another_name` |

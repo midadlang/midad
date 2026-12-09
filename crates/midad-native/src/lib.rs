@@ -1789,8 +1789,23 @@ pub(crate) fn reject_wildcard_grants(program: &Program<'_>) -> Result<(), Native
     Ok(())
 }
 
+/// A symbol the build links in has no call path in the Cranelift backends: the
+/// JIT registers no symbol for it and the object pipeline emits no relocation
+/// for it yet. Refuse by name and point at the backend that does call it,
+/// rather than emitting a call to nothing.
+fn reject_externs(program: &Program<'_>) -> Result<(), NativeError> {
+    match program.natives.iter().find(|n| n.lib.is_empty()) {
+        Some(n) => Err(NativeError::Unsupported(format!(
+            "`{}` is an `extern \"C\"` function, and the Cranelift backend cannot call a linked symbol yet: build this program with --backend c",
+            n.name
+        ))),
+        None => Ok(()),
+    }
+}
+
 pub fn compile(program: &Program<'_>) -> Result<Jit, NativeError> {
     reject_wildcard_grants(program)?;
+    reject_externs(program)?;
     // The JIT runs in this process, so the runtime takes the program's grants
     // from here. A whole-program build has its generated entry register them.
     // The directory first: a relative grant is anchored to it when the table is
@@ -1951,6 +1966,7 @@ pub fn compile_object_with(
     extra_exports: &[&str],
     overrides: &ParamMap<'_>,
 ) -> Result<(Vec<u8>, HashMap<String, FuncSig>), NativeError> {
+    reject_externs(program)?;
     let (entry_rets, entry_params, entry_errs, _entry_param_errs) = resolve_all(program);
     if !program.functions.iter().any(|f| f.name == entry && native_with(&entry_rets, &entry_params, &entry_errs, f)) {
         return Err(NativeError::UnknownFunction(format!(
@@ -3020,6 +3036,7 @@ pub fn build_executable(program: &Program<'_>, entry: &str, out: &str) -> Result
 /// with no parameters, and the generated C `main` calls it.
 pub fn build_program_executable(program: &Program<'_>, out: &str) -> Result<(), NativeError> {
     reject_wildcard_grants(program)?;
+    reject_externs(program)?;
     if !program.routes.is_empty() {
         return Err(NativeError::Unsupported(
             "a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes)".to_string(),
