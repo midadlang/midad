@@ -94,16 +94,24 @@ not. Do not describe the project as audited.
 ## Numbers on the site
 
 The published numbers are generated, and every one of them has a command that
-reproduces it. Run the command and commit the file it writes; do not edit a
-generated page by hand.
+reproduces it. Do not edit a generated page by hand, and do not commit one
+either: the pages below are regenerated on main after every merge by
+`.github/workflows/generated.yml`, which opens a pull request when a number
+actually moved.
 
 | Page | Written by | Checked by |
 | --- | --- | --- |
-| `docs/SCOREBOARD.md`, `docs/scoreboard-history.json` | `python3 bench/score.py` | `cargo test -p midad --test scoreboard_sync` |
-| `docs/READINESS-SCORE.md` | `python3 bench/readiness.py` | the `the readiness score reproduces its own page` step in `.github/workflows/ci.yml` |
+| `docs/SCOREBOARD.md`, `docs/scoreboard-history.json` | `python3 bench/score.py` | `cargo test -p midad --test scoreboard_sync` on a pull request (it asserts the branch left them alone) |
+| `docs/READINESS-SCORE.md` | `python3 bench/readiness.py` | the `this change left the generated pages alone` step in `.github/workflows/ci.yml` |
 | `docs/readiness-external.json` | `python3 bench/readiness.py --online` | nothing automatic: it is a dated read of GitHub and crates.io, and each entry carries its URL and the date it was read |
 | the reference pages, `limits`, `security` and the releases pages | `python3 website/build.py` | `.github/workflows/pages.yml` |
 | `site/index.html` | `cd site && ../target/release/midad run site.md export` | the `the published page is the export of site.md` step in `.github/workflows/ci.yml` |
+
+Why the first two are not a pull request's business: a branch that commits them
+conflicts with every other open branch the moment one of them merges, and a
+conflicted branch gets no merge ref and no CI run at all. That cost a full run
+per branch per merge, which is more than the pages are worth. Main carries them
+instead, and a pull request that touches one is refused by name.
 
 A claim can also live in a file generated *from* the page that holds it.
 `site/site.md` carries the landing copy, so a sentence changed in
@@ -112,51 +120,26 @@ the source, then regenerate every export of it; the ci step named above fails
 until you do, and it names the file.
 
 `bench/score.py` dates what it prints from the commit that last touched the
-artifact it measured, so a page goes stale without anyone editing it. It goes
-stale when a commit:
-
-- changes a line it counts: `crates/**/*.rs`, `README.md`, or a document in
-  `doc_stats()` such as `SPEC.md`, `docs/LIMITS.md` or `docs/tutorial.md`;
-- touches `BENCHMARKS.md` or `bench/examples-parity.json`, which re-dates the
-  speed and coverage lines without re-measuring them.
-
-So before pushing anything of that kind:
+artifact it measured, so the numbers move when a commit changes a line it counts
+(`crates/**/*.rs`, `README.md`, or a document in `doc_stats()` such as
+`SPEC.md`), or touches `BENCHMARKS.md` or `bench/examples-parity.json`. To read
+the numbers, or to see what your change does to them, run the generators and
+throw the output away:
 
 ```sh
 cargo build --release          # the Safety probes run the binary
-git fetch --unshallow          # if the clone is shallow: dates come from git log
 python3 bench/score.py         # rewrites docs/SCOREBOARD.md and the history
 python3 bench/readiness.py     # rewrites docs/READINESS-SCORE.md
+git checkout -- docs/SCOREBOARD.md docs/scoreboard-history.json docs/READINESS-SCORE.md
 ```
 
-### When two branches touch the same generated page
+The last line is the one that keeps your branch mergeable. A shallow clone is
+not a shortcut here: the generator writes "no history: shallow clone" into the
+page, which is a confusing half hour if you are reading it.
 
-Every branch that changes a counted line regenerates `docs/SCOREBOARD.md`, so
-any two such branches conflict in it, and the conflict is not a decision: those
-pages are output, and there is no version of them worth hand-merging. Take
-main's copy, re-run the generator on the merged tree, and commit what it wrote:
-
-```sh
-git merge origin/main
-git checkout origin/main -- docs/SCOREBOARD.md docs/scoreboard-history.json docs/READINESS-SCORE.md
-python3 bench/score.py
-python3 bench/readiness.py
-```
-
-The two generators are `python3 bench/score.py` and `python3 bench/readiness.py`;
-run both, because a merge that changes a counted line moves the first and a
-merge that adds an executed example moves the second. A hand-merged page is a
-page no generator produces, and the check fails on it with a diff of two numbers
-that both look plausible.
-
-The rule is not that these files are untouchable: it is that a number a generator
-owns is never written by hand. Running the generator and committing its output is
-the only way to change one, and that includes the case where a change of yours
-makes a page stale, as a new page with executed examples does.
-
-Commit both files with the change that caused them. A shallow clone is not a
-shortcut here: the generator writes "no history: shallow clone" into the page and
-the check fails with a different message, which is a confusing half hour.
+If you do find a conflict in one of those pages, it is a branch that ignored
+this: take main's copy, re-run both generators on the merged tree, and commit
+neither.
 
 ## Reporting a bug
 
