@@ -168,6 +168,10 @@ fn a_declared_symbol_the_link_cannot_find_names_the_symbol_and_its_file() {
     assert!(said.contains("mx_missing"), "it names the symbol: {said}");
     assert!(said.contains("main.md"), "it names the file that declared it: {said}");
     assert!(said.contains("does not define"), "it says what is missing: {said}");
+    assert!(
+        !said.contains("undefined reference") && !said.contains("collect2"),
+        "the reader gets the sentence, not a linker dump: {said}"
+    );
 }
 
 #[test]

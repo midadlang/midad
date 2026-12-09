@@ -98,3 +98,36 @@ fn a_source_that_does_not_compile_shows_the_compilers_own_error() {
     assert!(said.contains("error:"), "the compiler's own words reach the user: {said}");
     assert!(!said.contains("build failed"), "not a generic message: {said}");
 }
+
+/// A declaration that names a symbol no object exports, called from the program
+/// so the link itself fails: the reader gets the sentence, not a linker dump.
+/// This is the negative half of `examples/ffi`, which cannot carry a program
+/// that fails to build.
+#[test]
+fn a_declared_symbol_nothing_defines_fails_with_a_sentence_not_a_linker_dump() {
+    if have("cc").is_none() {
+        eprintln!("skipping: no C compiler on PATH");
+        return;
+    }
+    let dir = temp_dir("missing");
+    std::fs::write(
+        dir.join("midad.toml"),
+        "[project]\nname = \"t\"\nentry = \"main.md\"\n\n[native]\nsources = [\"native/other.c\"]\n",
+    )
+    .expect("manifest");
+    std::fs::write(dir.join("native/other.c"), "long mx_other(void) { return 1; }\n").expect("source");
+    std::fs::write(
+        dir.join("main.md"),
+        "---\nmidad: \"0.1\"\nmodule: t\nentry: main\npermissions:\n  ffi: [\"*\"]\n---\n\n```fn\nextern \"C\" fn mx_gone(): number;\n\nfunction main() {\n  print(str(mx_gone()));\n}\n```\n",
+    )
+    .expect("program");
+    let path = std::env::var("PATH").unwrap_or_default();
+    let (ok, said) = run(&dir, &path);
+    assert!(!ok, "a symbol nothing defines fails the build: {said}");
+    assert!(said.contains("mx_gone"), "it names the symbol: {said}");
+    assert!(said.contains("main.md"), "it names the file that declared it: {said}");
+    assert!(
+        !said.contains("undefined reference") && !said.contains("collect2"),
+        "the reader gets the sentence, not a linker dump: {said}"
+    );
+}

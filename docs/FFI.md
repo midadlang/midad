@@ -37,10 +37,21 @@ ldflags = ["-Wl,-rpath,$ORIGIN"]
 | --- | --- |
 | `sources` | The files to compile. `.c` is compiled with `cc`, `.cc`, `.cpp`, `.cxx` and `.c++` with `c++`. A path that is not there, or a file that is not C or C++, is an error that names it. |
 | `include` | Directories passed as `-I`. Relative paths are relative to the project root. |
-| `libs` | Libraries to link: `m` and `-lm` both mean `-lm`; something that names a file (`native/libfoo.a`) is passed as a path. |
+| `libs` | What to link: a bare name, a flag, or a path. The three forms are in the table below. |
 | `cflags` | Extra flags for the C compiler, and for the C++ compiler too. |
 | `cxxflags` | Extra flags for the C++ compiler only. |
 | `ldflags` | Raw arguments for the link command, placed after the objects and the libraries on both link shapes below, so `-Wl,--whole-archive`/`-Wl,--no-whole-archive` and `-Wl,-rpath,...` do what they do on a hand-written link line. |
+
+`libs` takes three forms, and the bare name is the one to reach for first:
+
+| Value | What the linker is given |
+| --- | --- |
+| `"m"` | `-lm` |
+| `"-lm"`, `"-Lvendor"` | the flag, as written |
+| `"vendor/libfoo.a"`, `"vendor/libfoo.so"` | the path, resolved against the project root |
+
+A vendored archive has no `-l` spelling, which is why the path form exists. A
+value that is none of the three is not read as a library at all.
 
 Every key is optional, and a project without a `[native]` table builds exactly
 the way it built before this existed. A key this table does not know is an
