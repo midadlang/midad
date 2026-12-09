@@ -108,14 +108,24 @@ extern builds and runs without naming a backend.
 ## C and C++ sources in the project
 
 A project can carry its own C and C++ sources: `[native] sources` in
-`midad.toml` lists them, `cc` compiles the `.c` files and `c++` the `.cpp`
-ones at build time, and the objects are linked into the executable next to the
-generated C. The produced binary still links libc plus whatever the project
-itself asked for, and needs no compiler after the build, which is the same
-build-time-only dependency the C backend already had. The interpreted run builds
-the same objects into a shared object and loads it, because the program is
-already running. [FFI.md](FFI.md) is the whole flow, the manifest keys and every
-error message.
+`midad.toml` lists them, `cc` compiles the `.c` files and `c++` the `.cc`,
+`.cpp`, `.cxx` and `.c++` ones at build time, and the objects are linked into
+the executable next to the generated C. The produced binary still links libc
+plus whatever the project itself asked for, and needs no compiler after the
+build, which is the same build-time-only dependency the C backend already had.
+The interpreted run builds the same objects into a shared object and loads it,
+because the program is already running.
+
+The link driver is `c++` when the project has a C++ source and `cc` otherwise,
+so a C++ source gets libstdc++ without the program asking for it. A project with
+no `[native] sources` builds exactly as it did before: same driver, same flags,
+same binary.
+
+C++ is reached through `extern "C"` and nothing else. A class, a method, a
+template or an overloaded name has no C name for an `extern "C" fn` to reach,
+and the build says that in those words rather than leaving a linker dump.
+[FFI.md](FFI.md) is the whole flow, the manifest keys, the compile line for each
+compiler and every error message.
 
 ## What a native binary depends on
 
