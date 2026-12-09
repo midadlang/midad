@@ -15,11 +15,11 @@ if these rows disagree with it.
 
 | measured | count |
 | --- | ---: |
-| builtins in the table | 75 |
-| C builds | 57 |
+| builtins in the table | 77 |
+| C builds | 59 |
 | C refuses by name | 14 |
 | C refuses, Cranelift builds (the documented fallback) | 4 |
-| Cranelift builds | 41 |
+| Cranelift builds | 43 |
 | Cranelift refuses by name | 34 |
 | cells that are a probe error rather than an answer | 0 |
 
@@ -62,6 +62,7 @@ call site. `none` means no grant is needed in any backend.
 | `db.query` | ok | no, refused | yes | none |
 | `db.rollback` | ok | no, refused | yes | none |
 | `del` | ok | yes | yes | C copies on every call, so `m = del(m, ...)` stays quadratic there (see [SPEC.md](SPEC.md)) |
+| `ends_with` | ok | yes | yes | none |
 | `env.get` | ok | no, refused | no, refused | `env` |
 | `eval_source` | ok | no, refused | no, refused | `eval` |
 | `float` | ok | no, refused | yes | none |
@@ -92,6 +93,7 @@ call site. `none` means no grant is needed in any backend.
 | `json.stringify` | ok | yes | yes | none |
 | `json_get` | ok | yes | yes | none |
 | `keys` | ok | yes | yes | none |
+| `lines` | ok | yes | yes | none |
 | `len` | ok | yes | yes | none |
 | `lower` | ok | yes | no in C, Cranelift yes | none |
 | `print` | ok | yes | yes | none |

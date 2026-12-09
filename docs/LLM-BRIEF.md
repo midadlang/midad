@@ -212,6 +212,7 @@ is used as a number or a string.
 - `respond_html(x: number, y: string) -> map` A response whose body is sent as HTML.
 - `eval_source(x: string) -> map` Runs a string as a program and answers a map with its output. Needs `eval`.
 - `split(x: string, y: string) -> list` Splits a string on a non-empty separator.
+- `lines(x: string) -> list` The lines of a string: the `\r` of a CRLF file taken off, and no empty last line for text that ends in a newline.
 - `trim(x: string) -> string` The string without leading and trailing whitespace.
 - `contains(x: string|list, y: number|float|string|boolean|list|map|option|result|any) -> boolean` Whether a string contains a substring, or a list an element.
 - `is_null(x: number|float|string|boolean|list|map|option|result|any) -> boolean` Whether a value is `null`: a SQL `NULL` from `db.query`, a JSON null, or the `null` literal. Not true of `None`.
@@ -224,6 +225,7 @@ is used as a number or a string.
 - `substr(x: string, y: number, z: number) -> string` A slice: start index and length.
 - `sort(x: list) -> void` Sorts the list in place; the call answers nothing.
 - `starts_with(x: string, y: string) -> boolean` Whether a string starts with a prefix.
+- `ends_with(x: string, y: string) -> boolean` Whether a string ends with a suffix.
 - `db.open(x: string) -> number` Opens a SQLite database and answers a connection. Needs `db`.
 - `db.close(x: number) -> any` Closes a connection.
 - `db.query(x: number, y: string, z: list) -> list` Runs a query with bound parameters and answers a list of row maps, at most 10,000.

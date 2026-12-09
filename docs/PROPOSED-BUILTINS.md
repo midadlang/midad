@@ -24,17 +24,6 @@ with a JSON body, which is what the field report did for three endpoints. A
 program that must do it in midad can encode by hand over `chars(s)` and a table,
 which is a page of code nobody wants twice.
 
-## `ends_with(s: string, suffix: string): boolean`
-
-**What it would do.** Whether a string ends with a suffix. `starts_with` exists;
-this is its other half.
-
-**Why a program needs it.** Routing on a file extension, checking a path before
-writing it, and trimming a known suffix are all `ends_with`.
-
-**Today.** `substr(s, len(s) - len(suffix)) == suffix` with a length guard, which
-is three lines and easy to get wrong when `suffix` is longer than `s`.
-
 ## `abs(n: number): number`
 
 **What it would do.** The absolute value of a number, and of a float.

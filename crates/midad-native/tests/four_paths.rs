@@ -443,6 +443,22 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n\
     }
 }
 
+/// `ends_with` and `lines`: a byte suffix test, and the other half of `split`
+/// with the `\r` of a CRLF file already off. Both are checked on all three
+/// paths, because a string builtin that answers one way in the interpreter and
+/// another in a compiled build is worse than no builtin at all.
+#[test]
+fn ends_with_and_lines_agree_on_every_path() {
+    agree(
+        "ends_with",
+        "print(str(ends_with(\"a.md\", \".md\")));\nprint(str(ends_with(\"a.md\", \".txt\")));\nprint(str(ends_with(\"ab\", \"abc\")));\nprint(str(ends_with(\"\", \"\")));\nprint(str(ends_with(\"\", \"a\")));",
+    );
+    agree(
+        "lines",
+        "print(join(lines(\"one\\ntwo\\nthree\\n\"), \"|\"));\nprint(str(len(lines(\"\"))));\nprint(str(len(lines(\"\\n\"))));\nprint(str(len(lines(\"a\"))));\nprint(join(lines(\"a\\n\\nb\"), \"|\"));",
+    );
+}
+
 /// The string helpers the Cranelift backend emits calls for: a prefix test, a
 /// substring test, trim, the two case mappings (Unicode, not ASCII), replace,
 /// substr counted in characters, and chars as a list of one-character strings.
