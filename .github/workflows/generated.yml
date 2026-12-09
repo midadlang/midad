@@ -35,6 +35,8 @@ concurrency:
 permissions:
   contents: write
   pull-requests: write
+  # `gh workflow run ci.yml` below: the pull request this job opens needs checks.
+  actions: write
 
 jobs:
   regenerate:
@@ -98,11 +100,58 @@ jobs:
           body=$(cat <<'BODY'
           Opened by the generated-pages job, .github/workflows/generated.yml, on a push to main. It is the generator's output, not an edit: bench/score.py and bench/readiness.py wrote these three files because a merge moved a number they count.
 
-          No step in that workflow approves a pull request, including this one; it only opens it and arms auto-merge. The merge still has to satisfy the required checks on main, which is what protects main.
+          No step in that workflow approves a pull request, including this one; it only opens it, runs ci on it and arms auto-merge. The merge still has to satisfy the required checks on main, which is what protects main.
           BODY
           )
           gh pr create --repo "$REPO" --base main --head "$branch" \
             --title "chore: the generated pages, from ${SHA:0:7}" \
             --body "$body"
+          # A pull request opened with this job's token does not get a run of its
+          # own: GitHub records the pull_request run as action_required, holds it
+          # for a person to approve, and the required checks never report, so
+          # auto-merge waits forever. workflow_dispatch is the one event the token
+          # can still start, so run ci on the branch head and let its checks land
+          # on this pull request. The dispatched run is also the right event for
+          # this branch: a pull_request run fails `test`, which asserts the branch
+          # left the generated pages alone, and this is the branch that
+          # regenerates them (MIDAD_GENERATED_CHECK is `skip` off a pull request).
+          head_sha=$(git rev-parse HEAD)
+          gh workflow run ci.yml --repo "$REPO" --ref "$branch"
+
+          # Wait for the run to exist instead of firing and hoping: a dispatch that
+          # was accepted but started nothing leaves a pull request that looks armed
+          # and has no checks, which is the state this replaces.
+          run_id=""
+          for _ in $(seq 1 30); do
+            run_id=$(gh api \
+              "repos/$REPO/actions/workflows/ci.yml/runs?branch=$branch&event=workflow_dispatch&per_page=5" \
+              --jq "[.workflow_runs[] | select(.head_sha == \"$head_sha\")][0].id // \"\"")
+            if [ -n "$run_id" ]; then break; fi
+            sleep 5
+          done
+          if [ -z "$run_id" ]; then
+            echo "::error title=the dispatched ci run never appeared::gh workflow run ci.yml --ref $branch was accepted, and no workflow_dispatch run for $head_sha existed 150 seconds later, so this pull request has no checks and will not merge"
+            exit 1
+          fi
+
+          # A held run reports no checks, so treat action_required as the failure it
+          # is rather than arming auto-merge on top of it.
+          checks=0
+          for _ in $(seq 1 12); do
+            held=$(gh api "repos/$REPO/actions/runs/$run_id" --jq 'select(.conclusion == "action_required") | .id')
+            if [ -n "$held" ]; then
+              echo "::error title=the dispatched ci run was held::run $run_id came back action_required, so its checks will not report and auto-merge would wait forever"
+              exit 1
+            fi
+            checks=$(gh api "repos/$REPO/commits/$head_sha/check-runs" --jq '.total_count')
+            if [ "$checks" -gt 0 ]; then break; fi
+            sleep 5
+          done
+          if [ "$checks" -eq 0 ]; then
+            echo "::error title=no check landed on the branch::run $run_id started and no check run exists on $head_sha a minute later, so auto-merge would wait forever"
+            exit 1
+          fi
+          echo "ci run $run_id is running on $head_sha with $checks check runs"
+
           gh pr merge --repo "$REPO" --auto --squash "$branch" \
             || echo "::warning title=auto-merge is off::the pull request was opened but could not be armed for auto-merge; merge it by hand or enable auto-merge in the repository settings"
