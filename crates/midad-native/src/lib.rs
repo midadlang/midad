@@ -1170,6 +1170,8 @@ struct Helpers {
     split: FuncId,
     join: FuncId,
     starts_with: FuncId,
+    ends_with: FuncId,
+    lines: FuncId,
     contains: FuncId,
     trim: FuncId,
     upper: FuncId,
@@ -1799,6 +1801,8 @@ pub fn compile(program: &Program<'_>) -> Result<Jit, NativeError> {
     jb.symbol("midad_rt_split", midad_rt::midad_rt_split as *const u8);
     jb.symbol("midad_rt_join", midad_rt::midad_rt_join as *const u8);
     jb.symbol("midad_rt_starts_with", midad_rt::midad_rt_starts_with as *const u8);
+    jb.symbol("midad_rt_ends_with", midad_rt::midad_rt_ends_with as *const u8);
+    jb.symbol("midad_rt_lines", midad_rt::midad_rt_lines as *const u8);
     jb.symbol("midad_rt_contains", midad_rt::midad_rt_contains as *const u8);
     jb.symbol("midad_rt_trim", midad_rt::midad_rt_trim as *const u8);
     jb.symbol("midad_rt_upper", midad_rt::midad_rt_upper as *const u8);
@@ -2201,6 +2205,12 @@ fn compile_into<M: Module>(
         let starts_with = module
             .declare_function("midad_rt_starts_with", Linkage::Import, &two)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let ends_with = module
+            .declare_function("midad_rt_ends_with", Linkage::Import, &two)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let lines = module
+            .declare_function("midad_rt_lines", Linkage::Import, &one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
         let contains = module
             .declare_function("midad_rt_contains", Linkage::Import, &two)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
@@ -2378,7 +2388,7 @@ fn compile_into<M: Module>(
         let res_decref = module
             .declare_function("midad_rt_res_decref", Linkage::Import, &void_one)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
-        Helpers { concat, strlen, streq, str_cmp, int_to_str, float_to_str, buf_new, buf_put, buf_put_escaped, buf_done, bool_to_str, json_float, json_string, json_list_int, json_list_float, json_list_str, json_map_s, json_map_str, json_opt_str, json_opt_int, json_opt_float, json_opt_bool, json_res_str, json_res_int, json_res_float, json_res_bool, incref, decref, empty, read_file, write_file, http_get, http_post, json_get, div_zero, depth_enter, depth_leave, overflow, opt_none, opt_is_some, opt_unwrap_or, box_i64, box_value, opt_unwrap_or_i64, list_new, list_push, list_set, list_len, list_at, split, join, starts_with, contains, trim, upper, lower, replace, substr, chars, sha256_hex, hmac_sha256_hex, str_list_decref, map_keys, map_new, map_put, map_del, map_get, map_get_opt, map_has, map_len, map_decref, map_decref_str, res_ok_i64, res_ok_str, res_err, res_err_scalar, res_err_list, res_err_map, res_err_opt, res_is_err, res_payload, res_unwrap_or_i64, res_unwrap_or_str, res_decref, print_i64, print_f64, print_bool, print_str, print_list, print_f64_list, print_map, parse_int, float_to_int, float_fixed }
+        Helpers { concat, strlen, streq, str_cmp, int_to_str, float_to_str, buf_new, buf_put, buf_put_escaped, buf_done, bool_to_str, json_float, json_string, json_list_int, json_list_float, json_list_str, json_map_s, json_map_str, json_opt_str, json_opt_int, json_opt_float, json_opt_bool, json_res_str, json_res_int, json_res_float, json_res_bool, incref, decref, empty, read_file, write_file, http_get, http_post, json_get, div_zero, depth_enter, depth_leave, overflow, opt_none, opt_is_some, opt_unwrap_or, box_i64, box_value, opt_unwrap_or_i64, list_new, list_push, list_set, list_len, list_at, split, join, starts_with, ends_with, lines, contains, trim, upper, lower, replace, substr, chars, sha256_hex, hmac_sha256_hex, str_list_decref, map_keys, map_new, map_put, map_del, map_get, map_get_opt, map_has, map_len, map_decref, map_decref_str, res_ok_i64, res_ok_str, res_err, res_err_scalar, res_err_list, res_err_map, res_err_opt, res_is_err, res_payload, res_unwrap_or_i64, res_unwrap_or_str, res_decref, print_i64, print_f64, print_bool, print_str, print_list, print_f64_list, print_map, parse_int, float_to_int, float_fixed }
     };
 
     let (rets, mut param_map, err_map, param_err_map) = resolve_all(program);
@@ -4880,6 +4890,42 @@ fn build_expr<'s, M: Module>(
             };
             let z = cx.builder.ins().iconst(types::I64, 0);
             V::plain(cx.builder.ins().icmp(IntCC::NotEqual, raw, z), Ty::Bool)
+        }
+        // ends_with(a, b): byte suffix test, the other half of starts_with.
+        ExprKind::Call("ends_with", args) if args.len() == 2 => {
+            let a = build_expr(cx, &args[0], funcs, helpers, module)?;
+            let b = build_expr(cx, &args[1], funcs, helpers, module)?;
+            if a.ty != Ty::Str || b.ty != Ty::Str {
+                return Err(NativeError::Unsupported(
+                    "native ends_with() needs (string, string)".into(),
+                ));
+            }
+            let callee = module.declare_func_in_func(helpers.ends_with, cx.builder.func);
+            let call = cx.builder.ins().call(callee, &[a.val, b.val]);
+            drop_temp(cx, a, helpers, module);
+            drop_temp(cx, b, helpers, module);
+            let raw = match cx.builder.inst_results(call).first() {
+                Some(r) => *r,
+                None => return Err(NativeError::Backend("ends_with produced no value".into())),
+            };
+            let z = cx.builder.ins().iconst(types::I64, 0);
+            V::plain(cx.builder.ins().icmp(IntCC::NotEqual, raw, z), Ty::Bool)
+        }
+        // lines(s): a list of strings, one per line.
+        ExprKind::Call("lines", args) if args.len() == 1 => {
+            let s = build_expr(cx, &args[0], funcs, helpers, module)?;
+            if s.ty != Ty::Str {
+                return Err(NativeError::Unsupported(
+                    "native lines() needs a string".into(),
+                ));
+            }
+            let callee = module.declare_func_in_func(helpers.lines, cx.builder.func);
+            let call = cx.builder.ins().call(callee, &[s.val]);
+            drop_temp(cx, s, helpers, module);
+            match cx.builder.inst_results(call).first() {
+                Some(r) => V { val: *r, ty: Ty::ListS, owned: true },
+                None => return Err(NativeError::Backend("lines produced no value".into())),
+            }
         }
         // contains(a, b) on strings. The interpreter also accepts (list, any),
         // which compares whole values; a native list slot holds one scalar, so

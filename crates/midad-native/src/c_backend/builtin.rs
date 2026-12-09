@@ -39,7 +39,8 @@ impl<'a> Emitter<'a> {
             ("type_of", 1) => Cty::Str,
             ("upper", 1) | ("lower", 1) => Cty::Str,
             ("replace", 3) => Cty::Str,
-            ("contains", 2) | ("starts_with", 2) => Cty::Bool,
+            ("contains", 2) | ("starts_with", 2) | ("ends_with", 2) => Cty::Bool,
+            ("lines", 1) => Cty::List,
             ("chars", 1) => Cty::List,
             ("trim", 1) => Cty::Str,
             ("crypto.sha256", 1) | ("hex.encode", 1) | ("random.hex", 1) => Cty::Str,
@@ -358,6 +359,17 @@ impl<'a> Emitter<'a> {
                 self.require(args, 0, Cty::Str, "starts_with")?;
                 self.require(args, 1, Cty::Str, "starts_with")?;
                 format!("mx_starts_with({}, {})", self.expr(&args[0])?, self.expr(&args[1])?)
+            }
+            // `ends_with(s, p)`: a byte suffix test, the other half of the
+            // prefix test above and the same answer the interpreter gives.
+            "ends_with" => {
+                self.require(args, 0, Cty::Str, "ends_with")?;
+                self.require(args, 1, Cty::Str, "ends_with")?;
+                format!("mx_ends_with({}, {})", self.expr(&args[0])?, self.expr(&args[1])?)
+            }
+            "lines" => {
+                self.require(args, 0, Cty::Str, "lines")?;
+                format!("mx_lines({})", self.expr(&args[0])?)
             }
             // `respond(status, body)`: the map a route answers with, the same
             // shape the interpreter builds ({"status": n, "body": v}).
