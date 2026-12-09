@@ -7,6 +7,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # How `.github/workflows/generated.yml` runs this workflow on the branch it
+  # opened. A pull request opened with the workflow token gets its own run held
+  # for approval, so its checks never report; a dispatched run starts normally
+  # and lands the same checks on the same commit.
+  workflow_dispatch:
 
 jobs:
   # Whether this change can affect a compiled artifact. The hosted macOS
