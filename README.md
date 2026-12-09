@@ -461,6 +461,8 @@ Next:
 
 - [docs/IDENTITY.md](docs/IDENTITY.md): what this language is for, what it does
   not solve, and what we would have to prove
+- [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md): the four rules this project holds
+  itself to, and how to check each one
 
 | | |
 | --- | --- |

@@ -332,6 +332,7 @@ NAV = [
         ("getting-started/first-program.md", "Your first program"),
         ("playground.md", "Playground"),
         ("getting-started/project.md", "A project"),
+        ("tutorial/index.md", "Build a real program"),
         ("getting-started/deployment.md", "Deploying a site"),
         ("faq.md", "FAQ"),
         ("upgrading.md", "Upgrading from 0.1.x"),
@@ -750,11 +751,19 @@ class Builder:
                 fragments.append(self.example_error(page, code, expect, extra if extra.endswith(".md") else None))
             elif kind == "midad" and arg == "cmd":
                 cli_args = info[len("midad cmd"):].strip().split()
+                # `midad cmd report.md report notes.txt` names the program the way
+                # `midad run` does, so the frame shows the file a reader would
+                # have; with no leading .md the block keeps the numbered name.
+                name = None
+                if cli_args and cli_args[0].endswith(".md"):
+                    name, cli_args = cli_args[0], cli_args[1:]
                 expect = None
                 if idx + 1 < len(blocks) and blocks[idx + 1].group(2).strip() == "output":
                     expect = blocks[idx + 1].group(3)
                     idx += 1
-                fragments.append(self.example_run(page, code, expect, cli_args=cli_args))
+                fragments.append(self.example_run(page, code, expect, cli_args=cli_args, name=name,
+                                                  label=(f"midad run {' '.join([name] + cli_args)}" if name else None),
+                                                  reuse=bool(name) and not code.strip()))
             elif kind == "midad" and arg in ("project", "project-run"):
                 expect = None
                 if idx + 1 < len(blocks) and blocks[idx + 1].group(2).strip() == "output":
@@ -775,7 +784,11 @@ class Builder:
                     expect = blocks[idx + 1].group(3)
                     idx += 1
                 repo = extra if extra.endswith(".md") and "/" in extra else None
-                fragments.append(self.example_serve(page, code, requests, expect, repo_file=repo))
+                # A bare .md after `serve` names the program the way a reader
+                # would save it; a path with a slash is a repository file.
+                served_as = extra if extra.endswith(".md") and "/" not in extra else None
+                fragments.append(self.example_serve(page, code, requests, expect,
+                                                    repo_file=repo, name=served_as))
             elif kind == "lib":
                 # A file from this repository, copied into the example's working
                 # directory and shown exactly as it ships. The web library pages
@@ -817,16 +830,19 @@ class Builder:
         self.failures.append(f"{page.src}: {message}")
         return f'<div class="example-error">example failed: {esc(message)}</div>'
 
-    def example_run(self, page, code, expect, cli_args=None, name=None):
+    def example_run(self, page, code, expect, cli_args=None, name=None, label=None, reuse=False):
         page.examples += 1
         name = name or f"snippet-{page.examples}.md"
         target = page.work / name
-        target.write_text(code)
+        # A named block with no body runs the file the page already wrote, so a
+        # second command against the same program does not paste it again.
+        if not reuse:
+            target.write_text(code)
         try:
             rc, out, err = self.midad.run_file([name] + list(cli_args or []), page.work)
         except subprocess.TimeoutExpired:
             return self.fail(page, f"{name}: timed out")
-        shown = code_block(code, "midad-run", title=name)
+        shown = code_block(code, "midad-run", title=name) if code.strip() else ""
         if rc != 0:
             return shown + self.fail(page, f"{name} exited {rc}:\n{err.strip()[:800]}")
         got = normalize(out)
@@ -835,8 +851,8 @@ class Builder:
             if got != want:
                 return shown + self.fail(
                     page, f"{name}: output does not match the page.\n--- expected ---\n{want}\n--- actual ---\n{got}")
-        label = "output" if expect is not None else "output (checked by the build)"
-        return (shown + f'<figure class="output"><div class="label">{label}</div>'
+        label = label or ("output" if expect is not None else "output (checked by the build)")
+        return (shown + f'<figure class="output"><div class="label">{esc(label)}</div>'
                 f'<pre><code class="language-text">{esc(got)}</code></pre></figure>')
 
     def example_error(self, page, code, expect, name=None):
@@ -906,9 +922,9 @@ class Builder:
         return shown + (f'<figure class="output"><div class="label">{label}</div>'
                         f'<pre><code class="language-text">{esc(first)}</code></pre></figure>')
 
-    def example_serve(self, page, code, requests, expect, repo_file=None):
+    def example_serve(self, page, code, requests, expect, repo_file=None, name=None):
         page.examples += 1
-        name = f"serve-{page.examples}.md"
+        name = name or f"serve-{page.examples}.md"
         target = page.work / name
         if repo_file:
             source = ROOT / repo_file
@@ -935,6 +951,22 @@ class Builder:
                 return shown + self.fail(page, f"{name}: the server did not start on {addr}")
             for line in (requests or "").strip().splitlines():
                 if not line.strip():
+                    continue
+                if line.startswith("midad "):
+                    # `midad report.md remote`: run a program in this page's
+                    # working directory while the server is up. That is the only
+                    # way an HTTP client example is executed rather than shown:
+                    # a client needs a server in the same second, and pointing
+                    # one at a public URL would make the build depend on someone
+                    # else's host.
+                    cli = line.split()[1:]
+                    try:
+                        rc, out, err = self.midad.run_file(cli, page.work)
+                    except subprocess.TimeoutExpired:
+                        lines.append(f"$ midad run {' '.join(cli)} -> timed out")
+                        continue
+                    text = normalize(out if rc == 0 else (err or out))
+                    lines.append(f"$ midad run {' '.join(cli)}\n{text}")
                     continue
                 parts = line.split(None, 2)
                 method, path = parts[0], parts[1]

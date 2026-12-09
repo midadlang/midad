@@ -33,8 +33,10 @@ project owner sent after it.
   and spans, and print as text. `midad check --json` answers the same
   diagnostics as JSON, with the code, the span, the message, the two sides of a
   mismatch where the checker knows them, and the fix, and `midad explain CODE
-  --json` answers one code the same way. What is not built is an editor
-  protocol on top of them: there is no LSP server.
+  --json` answers one code the same way. A language server publishes them in an
+  editor: `crates/midad-lsp` speaks LSP on stdio and pushes the diagnostics for
+  the file being edited ([EDITORS.md](EDITORS.md)). Completion, hover and code
+  actions on top of them are not built.
 
 ## Safety and resource limits
 
@@ -125,8 +127,8 @@ concurrency, thread-safe shared state, message passing, cancellation, timeouts,
 determinism where possible, kept simple enough for a person or a model to follow.
 Today `par` is the only construct and the interpreter runs it serially.
 
-**Developer ecosystem.** Priority high: language server (paused for now by the
-project owner), VS Code extension, debugger, package manager with source, version
+**Developer ecosystem.** Priority high: language server (diagnostics only:
+`crates/midad-lsp`), a VS Code client for it and a marketplace extension, debugger, package manager with source, version
 and hash verification, dependency lockfile, testing framework, AI coding
 integration. Priority medium: profiler, documentation generator.
 

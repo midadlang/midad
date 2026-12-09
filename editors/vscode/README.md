@@ -6,8 +6,9 @@ that make a Markdown file a program (`exec`, `fn`, `state`, `route:GET /path`,
 inside them, and ordinary Markdown prose outside them.
 
 This is a grammar, not a language server. It colours what you type; it does not
-diagnose it. `midad check` is the checker, and it is deliberately the only one,
-so there is no second opinion to disagree with.
+diagnose it, and it does not start the server that does. Live diagnostics come
+from `midad-lsp` in `crates/midad-lsp`; [docs/EDITORS.md](../../docs/EDITORS.md)
+says what it does and how an editor is pointed at it.
 
 ## Install from this folder, without the marketplace
 
@@ -33,7 +34,8 @@ plain name:
 
 ## What is not here
 
-- No diagnostics, completion, hover or formatting. `midad fmt` formats a file
-  from the command line.
+- No diagnostics: `midad-lsp` publishes them, and this extension does not start
+  it. No completion, hover or formatting either; `midad fmt` formats a file from
+  the command line.
 - No marketplace publication: that needs an account, and this repository does
   not create one.
