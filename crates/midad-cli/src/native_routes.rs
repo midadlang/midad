@@ -14,8 +14,8 @@
 
 use libloading::Library;
 use midad_core::ast::Program;
-use crate::serve::REQUEST_BUDGET_MS;
-use midad_core::runtime::{Key, RouteBackend, RouteReply, RouteRequest, Value, REQUEST_FUEL};
+use crate::serve::RequestBudget;
+use midad_core::runtime::{Key, RouteBackend, RouteReply, RouteRequest, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::{c_char, c_int, c_void};
 use std::sync::Arc;
@@ -105,9 +105,20 @@ pub struct NativeRoutes {
     req_end: End,
     json: JsonFn,
     budget_set: BudgetSet,
+    /// What one request may spend, handed to the compiled handler before each
+    /// call. Set from the CLI or the manifest by `set_budget`.
+    budget: RequestBudget,
     calls: HashMap<String, Call>,
     // Keeps the code the function pointers above point into mapped.
     _lib: Library,
+}
+
+/// The handlers of `prog`, built and loaded, with the request budget the server
+/// hands to every call.
+pub fn load_with_budget(prog: &Program<'_>, budget: RequestBudget) -> Result<NativeRoutes, String> {
+    let mut n = load(prog)?;
+    n.budget = budget;
+    Ok(n)
 }
 
 /// Build the handlers of `prog` into a library and load it.
@@ -170,6 +181,7 @@ fn open(path: &std::path::Path, handlers: &[&str]) -> Result<NativeRoutes, Strin
         req_end: sym(&lib, "mx_ffi_req_end")?,
         json: sym(&lib, "mx_ffi_json")?,
         budget_set: sym(&lib, "mx_ffi_budget_set")?,
+        budget: RequestBudget::default(),
         calls,
         _lib: lib,
     })
@@ -517,7 +529,7 @@ impl RouteBackend for NativeRoutes {
         }
         // The numbers the interpreter spends on this request. Without them the
         // handler would run unbounded: a compiled loop has no fuel of its own.
-        unsafe { (self.budget_set)(REQUEST_FUEL as i64, REQUEST_BUDGET_MS as i64) };
+        unsafe { (self.budget_set)(self.budget.fuel as i64, self.budget.ms as i64) };
         let mut out: *mut c_void = std::ptr::null_mut();
         let rc = unsafe { call(h, &mut out) };
         let result = if rc == 0 && !out.is_null() {
@@ -547,7 +559,7 @@ impl RouteBackend for NativeRoutes {
             unsafe { (self.end)(mark, std::ptr::null_mut()) };
             return None;
         };
-        unsafe { (self.budget_set)(REQUEST_FUEL as i64, REQUEST_BUDGET_MS as i64) };
+        unsafe { (self.budget_set)(self.budget.fuel as i64, self.budget.ms as i64) };
         let mut out: *mut c_void = std::ptr::null_mut();
         let rc = unsafe { call(h, &mut out) };
         let result = if rc == 0 && !out.is_null() {

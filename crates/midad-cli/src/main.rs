@@ -737,6 +737,28 @@ fn markdown_under(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// The one key a manifest needs. Written by hand rather than pulling a TOML
 /// parser in for it: `[project]` followed by `entry = "main.md"`.
+/// `request_budget_ms` under `[serve]` in a project's `midad.toml`: how long one
+/// request may hold the runtime, in milliseconds. Absent means the default.
+fn manifest_request_budget(root: &Path) -> Option<u64> {
+    let text = std::fs::read_to_string(root.join("midad.toml")).ok()?;
+    let mut in_serve = false;
+    for line in text.lines() {
+        let l = line.trim();
+        if l.starts_with('[') {
+            in_serve = l == "[serve]";
+            continue;
+        }
+        if !in_serve {
+            continue;
+        }
+        if let Some(v) = l.strip_prefix("request_budget_ms") {
+            let v = v.trim_start().strip_prefix('=')?.trim();
+            return v.parse().ok();
+        }
+    }
+    None
+}
+
 fn manifest_entry(text: &str) -> Option<String> {
     let mut in_project = false;
     for line in text.lines() {
@@ -1579,6 +1601,7 @@ fn run(sources: &'static Sources, flags: &[String], mut rep: Option<CmdReport>) 
     let mut listen_override: Option<String> = None;
     let mut native_handlers: Option<bool> = None;
     let mut no_limit = false;
+    let mut request_budget: Option<u64> = None;
     let mut positional: Vec<String> = vec![];
     let mut i = 0;
     while i < flags.len() {
@@ -1596,11 +1619,36 @@ fn run(sources: &'static Sources, flags: &[String], mut rep: Option<CmdReport>) 
         } else if flags[i] == "--no-limit" {
             no_limit = true;
             i += 1;
+        } else if flags[i] == "--request-budget" {
+            let Some(v) = flags.get(i + 1) else {
+                return bail(rep, "--request-budget needs a value in milliseconds, e.g. --request-budget 10000".to_string(), None, 2);
+            };
+            match v.parse::<u64>() {
+                Ok(ms) if ms > 0 => request_budget = Some(ms),
+                _ => {
+                    return bail(
+                        rep,
+                        format!("--request-budget {v} is not a number of milliseconds"),
+                        Some("write a whole number above zero, e.g. --request-budget 10000"),
+                        2,
+                    );
+                }
+            }
+            i += 2;
         } else {
             positional.push(flags[i].clone());
             i += 1;
         }
     }
+    // What one request may spend: the flag wins, then `[serve]
+    // request_budget_ms` in `midad.toml`, then the 2000 ms / 50M-step default.
+    let budget = match request_budget {
+        Some(ms) => serve::RequestBudget::from_ms(ms),
+        None => match manifest_request_budget(&root) {
+            Some(ms) => serve::RequestBudget::from_ms(ms),
+            None => serve::RequestBudget::default(),
+        },
+    };
     let mut rt = match Runtime::new(prog) {
         Ok(mut r) => {
             r.max_depth = max_depth();
@@ -1672,7 +1720,7 @@ fn run(sources: &'static Sources, flags: &[String], mut rep: Option<CmdReport>) 
         #[cfg(all(feature = "native-handlers", unix))]
         {
             let progress = progress::Progress::start("compiling route handlers");
-            let loaded = native_routes::load(prog);
+            let loaded = native_routes::load_with_budget(prog, budget);
             progress.finish();
             match loaded {
                 Ok(n) => {
@@ -1745,7 +1793,7 @@ fn run(sources: &'static Sources, flags: &[String], mut rep: Option<CmdReport>) 
         r.set("workers", serde_json::json!(extra.len() + 1));
         r.emit(true);
     }
-    match serve::serve(rt, extra, &addr, prog.front.static_dir.as_deref()) {
+    match serve::serve(rt, extra, &addr, prog.front.static_dir.as_deref(), budget) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e}");
