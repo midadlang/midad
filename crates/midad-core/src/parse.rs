@@ -551,7 +551,7 @@ fn handle_block_inner<'a>(src: &'a str, info: &str, start: usize, end: usize, pr
             );
             return;
         }
-        let mut bp = BP { lines: &lines, src, cur: 0, diags, for_seq: 0, failed };
+        let mut bp = BP { lines: &lines, src, cur: 0, diags, failed };
         let body = bp.stmts();
         prog.tests.push(TestBlock { name, body, span });
     } else if let Some(name) = kind.strip_prefix("native:") {
