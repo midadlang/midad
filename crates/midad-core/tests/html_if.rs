@@ -70,5 +70,9 @@ fn a_template_that_branches_is_refused_by_the_native_plan() {
     assert!(d.is_empty(), "{d:?}");
     let prog = prog.expect("program");
     let plan = midad_core::html::plan(&prog.html[0].nodes);
-    assert!(plan.is_err(), "the flat plan cannot express a branch");
+    let err = plan.expect_err("the flat plan cannot express a branch");
+    assert_eq!(
+        err,
+        "a template with `if` or `for` runs in the interpreter: the native backends do not emit the branch or the loop yet"
+    );
 }

@@ -446,17 +446,17 @@ fn handle_block_inner<'a>(src: &'a str, info: &str, start: usize, end: usize, pr
             }
         }
     } else if kind == "types" {
-        let mut bp = BP { lines: &lines, src, cur: 0, diags, for_seq: 0, failed };
+        let mut bp = BP { lines: &lines, src, cur: 0, diags, failed };
         bp.type_decls(prog);
     } else if kind == "fn" {
-        let mut bp = BP { lines: &lines, src, cur: 0, diags, for_seq: 0, failed };
+        let mut bp = BP { lines: &lines, src, cur: 0, diags, failed };
         bp.functions(prog);
     } else if kind == "exec" {
         prog.exec_seen = true;
-        let mut bp = BP { lines: &lines, src, cur: 0, diags, for_seq: 0, failed };
+        let mut bp = BP { lines: &lines, src, cur: 0, diags, failed };
         prog.exec.extend(bp.stmts());
     } else if kind == "before" {
-        let mut bp = BP { lines: &lines, src, cur: 0, diags, for_seq: 0, failed };
+        let mut bp = BP { lines: &lines, src, cur: 0, diags, failed };
         let body = bp.stmts();
         prog.before.push(BeforeBlock { body, span });
     } else if let Some(method) = kind.strip_prefix("route:") {
@@ -487,7 +487,7 @@ fn handle_block_inner<'a>(src: &'a str, info: &str, start: usize, end: usize, pr
                 return;
             }
         };
-        let mut bp = BP { lines: &lines, src, cur: 0, diags, for_seq: 0, failed };
+        let mut bp = BP { lines: &lines, src, cur: 0, diags, failed };
         let body = bp.stmts();
         prog.routes.push(RouteBlock { method, path, handler, body, span });
     } else if let Some(name) = kind.strip_prefix("command:") {
@@ -495,7 +495,7 @@ fn handle_block_inner<'a>(src: &'a str, info: &str, start: usize, end: usize, pr
             diags.push(err("E0110", format!("invalid command name `{name}`"), start, first_nl));
             return;
         }
-        let mut bp = BP { lines: &lines, src, cur: 0, diags, for_seq: 0, failed };
+        let mut bp = BP { lines: &lines, src, cur: 0, diags, failed };
         let body = bp.stmts();
         prog.commands.push(CommandBlock { name, body, span });
     } else if let Some(name) = kind.strip_prefix("html:") {
@@ -551,7 +551,7 @@ fn handle_block_inner<'a>(src: &'a str, info: &str, start: usize, end: usize, pr
             );
             return;
         }
-        let mut bp = BP { lines: &lines, src, cur: 0, diags, for_seq: 0, failed };
+        let mut bp = BP { lines: &lines, src, cur: 0, diags, failed };
         let body = bp.stmts();
         prog.tests.push(TestBlock { name, body, span });
     } else if let Some(name) = kind.strip_prefix("native:") {
