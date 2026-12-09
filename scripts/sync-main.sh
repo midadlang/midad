@@ -79,8 +79,9 @@ conflicted() { git diff --name-only --diff-filter=U; }
 
 # Both sides of the changelog: each branch adds its entry under Unreleased, so
 # the union is the correct resolution and neither entry is lost.
-if conflicted | grep -qx 'CHANGELOG.md'; then
-  python3 - CHANGELOG.md <<'PY'
+for log in CHANGELOG.md docs/CHANGELOG.md; do
+if conflicted | grep -qx "$log"; then
+  python3 - "$log" <<'PY'
 import sys
 
 path = sys.argv[1]
@@ -101,9 +102,10 @@ while True:
     i = nl + 1
 open(path, "w", encoding="utf-8").write("".join(out))
 PY
-  git add CHANGELOG.md
-  echo "sync-main: CHANGELOG.md kept both sides"
+  git add "$log"
+  echo "sync-main: $log kept both sides"
 fi
+done
 
 # The generated pages are main's, conflict or not: a branch never carries its
 # own copy of them.
