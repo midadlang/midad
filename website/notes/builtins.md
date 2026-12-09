@@ -70,6 +70,8 @@
 - `time.date` The date part, `YYYY-MM-DD`, in UTC or in that offset.
 - `time.parse` A timestamp string as an option of milliseconds.
 - `time.add_days` A time in milliseconds moved by a number of days.
+- `time.zone` An ISO-8601 timestamp in a named zone, at the offset that zone has at that instant.
+- `time.parse_zone` A local time read in a named zone, as an option of milliseconds.
 - `fs.read` Reads a file as text and fails with a runtime error when it cannot. Needs `fs_read`.
 - `fs.write` Writes text to a file. Needs `fs_write`.
 - `env.get` An environment variable as a string. Needs `env`.

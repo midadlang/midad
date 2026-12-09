@@ -429,6 +429,52 @@ fn an_offset_that_is_not_one_is_refused_by_name() {
 }
 
 #[test]
+fn a_named_zone_renders_the_offset_it_has_that_day() {
+    // The rules are the machine's database, not a table in this repo, so a
+    // machine without one skips here: the refusal by name is covered in the
+    // zone module's own tests.
+    if midad_core::tzif::load("Africa/Cairo").is_none() {
+        return;
+    }
+    let out = run(
+        "```exec\nconst jan = 1767225600123;\nconst jul = 1782864000000;\nprint(time.zone(jan, \"Africa/Cairo\"));\nprint(time.zone(jul, \"Africa/Cairo\"));\nprint(time.zone(jan, \"Australia/Lord_Howe\"));\nprint(time.zone(jul, \"Australia/Lord_Howe\"));\n```\n",
+        "",
+    );
+    assert_eq!(
+        out,
+        Ok("2026-01-01T02:00:00.123+02:00\n2026-07-01T03:00:00.000+03:00\n2026-01-01T11:00:00.123+11:00\n2026-07-01T10:30:00.000+10:30\n".to_string())
+    );
+}
+
+#[test]
+fn a_local_time_in_a_zone_resolves_by_the_agreed_rules() {
+    if midad_core::tzif::load("Africa/Cairo").is_none() {
+        return;
+    }
+    let out = run(
+        "```exec\nprint(time.iso(unwrap_or(time.parse_zone(\"2026-07-01T12:00:00\", \"Africa/Cairo\"), 0)));\nprint(time.iso(unwrap_or(time.parse_zone(\"2026-01-01T12:00:00\", \"Africa/Cairo\"), 0)));\nprint(str(is_none(time.parse_zone(\"2026-04-24T00:30:00\", \"Africa/Cairo\"))));\nprint(time.iso(unwrap_or(time.parse_zone(\"2026-10-29T23:30:00\", \"Africa/Cairo\"), 0)));\n```\n",
+        "",
+    );
+    assert_eq!(
+        out,
+        Ok("2026-07-01T09:00:00.000Z\n2026-01-01T10:00:00.000Z\ntrue\n2026-10-29T20:30:00.000Z\n".to_string())
+    );
+}
+
+#[test]
+fn a_zone_name_that_is_not_a_zone_is_refused_by_name() {
+    let err = run("```exec\nprint(time.zone(0, \"Nowhere/Nothing\"));\n```\n", "").expect_err("an unknown zone is refused");
+    assert!(err.contains("Nowhere/Nothing"), "{err}");
+    let err = run("```exec\nprint(time.zone(0, \"../../etc/passwd\"));\n```\n", "").expect_err("a path is not a zone");
+    assert!(err.contains("../../etc/passwd"), "the refusal echoes the name it refused: {err}");
+    // A local time that already carries an offset is not also read in a zone.
+    if midad_core::tzif::load("Africa/Cairo").is_some() {
+        let out = run("```exec\nprint(str(is_none(time.parse_zone(\"2026-07-01T12:00:00+02:00\", \"Africa/Cairo\"))));\n```\n", "");
+        assert_eq!(out, Ok("true\n".to_string()));
+    }
+}
+
+#[test]
 fn route_headers_wildcard_and_404() {
     let src = "---\nmdx: \"0.1\"\nmodule: t\npermissions:\n  listen: [\"127.0.0.1:1\"]\n---\n```route:GET /h\nreturn respond(200, {\"ok\": true}, {\"x-test\": \"1\", \"content-type\": \"application/json\"});\n```\n```route:GET /files/*\nreturn respond(200, {\"rest\": get(get(req, \"params\"), \"*\")});\n```\n```route:GET /whoami\nreturn respond(200, {\"ua\": get(get(req, \"headers\"), \"x-agent\")});\n```\n";
     let (prog, d) = analyze(src);

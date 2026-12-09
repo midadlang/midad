@@ -15,12 +15,12 @@ if these rows disagree with it.
 
 | measured | count |
 | --- | ---: |
-| builtins in the table | 87 |
+| builtins in the table | 89 |
 | C builds | 68 |
-| C refuses by name | 15 |
+| C refuses by name | 17 |
 | C refuses, Cranelift builds (the documented fallback) | 4 |
 | Cranelift builds | 58 |
-| Cranelift refuses by name | 29 |
+| Cranelift refuses by name | 31 |
 | cells that are a probe error rather than an answer | 0 |
 
 How to read a cell:
@@ -124,6 +124,8 @@ call site. `none` means no grant is needed in any backend.
 | `time.iso` | ok | no, refused | no, refused | none |
 | `time.now` | ok | no, refused | no, refused | none |
 | `time.parse` | ok | no, refused | no, refused | none |
+| `time.parse_zone` | ok | no, refused | no, refused | none |
+| `time.zone` | ok | no, refused | no, refused | none |
 | `trim` | ok | yes | yes | none |
 | `type_of` | ok | no, refused | yes | none |
 | `unwrap_or` | ok | yes | yes | none |

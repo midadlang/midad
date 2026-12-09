@@ -2528,6 +2528,34 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                     _ => bad("expected int (epoch milliseconds)"),
                 }
             }
+            // epoch milliseconds -> an ISO timestamp in a named zone, using the
+            // offset that zone has at that instant: `time.zone(ms, "Africa/Cairo")`
+            "time.zone" => {
+                need(2)?;
+                match (&a[0], &a[1]) {
+                    (Value::Int(ms), Value::Str(name)) => match crate::tzif::load(name) {
+                        Some(z) => Ok(Value::Str(iso_from_ms_at(*ms, i64::from(z.offset_minutes(*ms))))),
+                        None => rt(span, format!("`time.zone`: no time zone named \"{name}\" in this machine's database")),
+                    },
+                    (Value::Int(_), _) => bad("expected (epoch milliseconds, zone name)"),
+                    _ => bad("expected int (epoch milliseconds)"),
+                }
+            }
+            // a local time and the zone it is local to -> epoch milliseconds,
+            // None when that local time does not exist
+            "time.parse_zone" => {
+                need(2)?;
+                match (&a[0], &a[1]) {
+                    (Value::Str(text), Value::Str(name)) => {
+                        let Some(zone) = crate::tzif::load(name) else {
+                            return rt(span, format!("`time.parse_zone`: no time zone named \"{name}\" in this machine's database"));
+                        };
+                        Ok(Value::Option(ms_from_iso_in(text, &zone).map(|ms| Box::new(Value::Int(ms)))))
+                    }
+                    (Value::Str(_), _) => bad("expected (text, zone name)"),
+                    _ => bad("expected string"),
+                }
+            }
             // ISO-8601 -> epoch milliseconds, None when the text is not a date
             "time.parse" => {
                 need(1)?;
@@ -2875,7 +2903,7 @@ fn read_text_capped(path: &str) -> Result<Option<String>, String> {
 
 
 /// Days since 1970-01-01 to a civil date, Howard Hinnant's algorithm.
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
+pub(crate) fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = (z - era * 146_097) as u64;
@@ -2889,7 +2917,7 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 }
 
 /// Civil date to days since 1970-01-01.
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+pub(crate) fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = (y - era * 400) as u64;
@@ -2949,6 +2977,11 @@ fn offset_minutes(s: &str) -> Option<i64> {
 /// `Z` or `+HH:MM` / `-HH:MM`. Returns None for anything else instead of failing
 /// the program.
 fn ms_from_iso(s: &str) -> Option<i64> {
+    ms_from_iso_parts(s).map(|(ms, _)| ms)
+}
+
+/// The same parse, and whether the text named an offset of its own.
+fn ms_from_iso_parts(s: &str) -> Option<(i64, bool)> {
     let t = s.trim();
     let (date, rest) = match t.split_once(['T', ' ']) {
         Some((d, r)) => (d, Some(r)),
@@ -2964,11 +2997,14 @@ fn ms_from_iso(s: &str) -> Option<i64> {
     let mut secs: i64 = 0;
     let mut millis: i64 = 0;
     let mut offset_min: i64 = 0;
+    let mut named_offset = false;
     if let Some(rest) = rest {
         let mut body = rest.trim();
         if let Some(b) = body.strip_suffix(['Z', 'z']) {
             body = b;
+            named_offset = true;
         } else if let Some(pos) = body.rfind(['+', '-']) {
+            named_offset = true;
             let sign = if body.as_bytes()[pos] == b'+' { 1 } else { -1 };
             let off = &body[pos + 1..];
             let (oh, om) = off.split_once(':')?;
@@ -3012,7 +3048,31 @@ fn ms_from_iso(s: &str) -> Option<i64> {
         secs += hh * 3600 + mm * 60;
     }
     let days = days_from_civil(y, m, d);
-    Some(days * 86_400_000 + secs * 1000 + millis - offset_min * 60_000)
+    Some((days * 86_400_000 + secs * 1000 + millis - offset_min * 60_000, named_offset))
+}
+
+/// A wall-clock time read in a named zone.
+///
+/// The text must not carry an offset of its own: a local time and the zone it
+/// is local to are the two halves of one answer, and a third would be a
+/// contradiction. A local time that the zone skips, when clocks go forward, is
+/// `None`; one that happens twice, when they go back, is the earlier instant,
+/// which is the rule `docs/TIME.md` states.
+fn ms_from_iso_in(s: &str, zone: &crate::tzif::Zone) -> Option<i64> {
+    let (local, named_offset) = ms_from_iso_parts(s)?;
+    if named_offset {
+        return None;
+    }
+    // The offset in force a day either side brackets the two candidates for a
+    // local time; an offset that reproduces itself is one that actually exists.
+    let mut best: Option<i64> = None;
+    for off in [zone.offset_minutes(local - 86_400_000), zone.offset_minutes(local + 86_400_000)] {
+        let t = local - i64::from(off) * 60_000;
+        if zone.offset_minutes(t) == off {
+            best = Some(best.map_or(t, |b: i64| b.min(t)));
+        }
+    }
+    best
 }
 
 fn err_response(status: i64, msg: &str) -> Response {

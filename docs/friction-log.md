@@ -16,7 +16,7 @@ language.
 Workaround: keep dates as strings, compute nothing.
 Fix: `now(): number`, `date_format(number, string): string`, `date_parse(string): option<number>`.
 
-**Fixed (Dec 3):** `time.now()` gives epoch ms, `time.iso(ms)` an ISO-8601 UTC string, `time.date(ms)` the date part, `time.parse(text)` an option of epoch ms (None, never an abort), `time.add_days(ms, n)` shifts by whole days. UTC by default. No timezone database is bundled, so a zone name is refused rather than guessed at.
+**Fixed (Dec 3):** `time.now()` gives epoch ms, `time.iso(ms)` an ISO-8601 UTC string, `time.date(ms)` the date part, `time.parse(text)` an option of epoch ms (None, never an abort), `time.add_days(ms, n)` shifts by whole days. UTC by default. No timezone database is bundled; since Dec 9 a zone name is read from the machine's IANA database instead, refused by name where there is none (docs/TIME.md).
 **Fixed (Dec 9):** `time.iso(ms, "+02:00")` and `time.date(ms, "+02:00")` render a fixed offset, and zero still prints `Z`. A name such as `"Africa/Cairo"` is a runtime error that echoes what was passed, because the rules for a zone are not something this build knows. The carrier decision for real zones is in docs/TIME.md.
 
 ## 2. `json_get` re-parses the whole document on every call

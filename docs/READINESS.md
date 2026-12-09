@@ -35,8 +35,9 @@ Verified in the tree at the time of writing.
   entry, permissions per file that never flow into an import.
 - **Time.** `time.now()` (epoch milliseconds), `time.iso`, `time.date`,
   `time.parse`, `time.add_days`. UTC by default, and the two renderings take a
-  fixed offset such as `"+02:00"`. A named zone is refused rather than guessed
-  at, because no timezone database is bundled; see [TIME.md](TIME.md).
+  fixed offset such as `"+02:00"`. `time.zone` and `time.parse_zone` read a
+  named zone from the machine's IANA database and refuse a name it does not
+  have; see [TIME.md](TIME.md).
 - **JSON.** `json.parse`, `json.stringify`, `json.at`, `json_get`.
 - **Persistence.** `persist:` names one file; the `state` block is loaded at
   startup and written back after every request with write-then-rename.
