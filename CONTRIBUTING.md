@@ -40,6 +40,42 @@ real conflict still needs you. It does not run the tests.
 `./scripts/check-conflict-markers.sh` fails if a tracked file still carries a
 merge conflict marker. It runs in CI and inside `sync-main.sh`.
 
+## Changelog entries
+
+A user-facing change carries a bullet under `## Unreleased` in the root
+`CHANGELOG.md`, in the same pull request.
+
+Append the bullet at the **bottom** of its section, just above the heading of the
+previous release, never at the top. A bullet inserted at the top makes every
+concurrent pull request conflict in the same place: four rebases in one night
+came from exactly that, and the bottom of the section is a place two branches
+rarely touch at once.
+
+Write it for someone deciding whether to care: what changed, what they have to do
+about it, and "What to do: nothing" when that is the answer.
+
+## Merging a pull request
+
+The ruleset on `main` requires two checks, `macos-gate` and `test`, and it does
+**not** require your branch to be up to date with `main`
+(`strict_required_status_checks_policy` is false). So do not resync a branch to
+make a merge button appear: that costs a full CI run and changes nothing.
+
+What the button's absence usually means is that GitHub has not finished
+computing mergeability yet. The merge box says "Checking for the ability to
+merge automatically…" for five to forty seconds after the checks turn green.
+Wait, re-read the box, and the green **Merge pull request** button appears on
+its own.
+
+Two traps, both hit in one night:
+
+- A click by element reference reports `clicked: true` and submits nothing.
+  Click at the button's screen position instead, then do the same for the green
+  **Confirm merge** button in the box that opens.
+- The REST API's `merged` field can lag a minute or more behind the page. Do not
+  conclude a merge failed from it: the pull request page and the commit list on
+  `main` are what settle it.
+
 ## Start here
 
 Nothing on this list needs a meeting, and none of it needs the whole language in
