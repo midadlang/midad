@@ -76,8 +76,24 @@ enum Outcome {
     Crash(Crash),
 }
 
+/// The wall clock a case gets before it counts as a hang. A megabyte of source
+/// is legitimately slower to parse, check and run than a hundred bytes, so the
+/// budget grows by one base unit for each megabyte of input and stops at
+/// `MAX_CASE_TIMEOUT_MS`. Without the scaling, a big but healthy program reads
+/// as a hang and costs the whole budget; without the ceiling, a program that
+/// really does loop forever would take longer and longer to catch as the input
+/// grows.
+const MAX_CASE_TIMEOUT_MS: u64 = 20_000;
+
+fn budget_ms(base_ms: u64, bytes: usize) -> u64 {
+    let mb = (bytes / (1024 * 1024)) as u64;
+    base_ms
+        .saturating_add(base_ms.saturating_mul(mb))
+        .min(MAX_CASE_TIMEOUT_MS)
+}
+
 impl<'a> CaseRun<'a> {
-    fn run(&self, file: &Path, stderr_path: &Path) -> Outcome {
+    fn run(&self, file: &Path, stderr_path: &Path, bytes: usize) -> Outcome {
         let stderr = match std::fs::File::create(stderr_path) {
             Ok(f) => f,
             Err(e) => {
@@ -115,7 +131,8 @@ impl<'a> CaseRun<'a> {
             }
         };
         let started = Instant::now();
-        let timeout = Duration::from_millis(self.timeout_ms);
+        let timeout_ms = budget_ms(self.timeout_ms, bytes);
+        let timeout = Duration::from_millis(timeout_ms);
         let status = loop {
             match child.try_wait() {
                 Ok(Some(st)) => break st,
@@ -125,7 +142,7 @@ impl<'a> CaseRun<'a> {
                         let _ = child.wait();
                         return Outcome::Crash(Crash {
                             kind: Kind::Hang,
-                            detail: format!("no answer within {} ms", self.timeout_ms),
+                            detail: format!("no answer within {timeout_ms} ms"),
                             stage: last_stage(
                                 &std::fs::read_to_string(stderr_path).unwrap_or_default(),
                             ),
@@ -195,13 +212,14 @@ impl<'a> CaseRun<'a> {
 
 impl CaseRun<'_> {
     /// `Some((kind, detail))` when this file crashes, for the shrinker.
-    pub fn first_crash(&self, file: &Path, stderr_path: &Path) -> Option<(Kind, String)> {
-        match self.run(file, stderr_path) {
+    pub fn first_crash(&self, file: &Path, stderr_path: &Path, bytes: usize) -> Option<(Kind, String)> {
+        match self.run(file, stderr_path, bytes) {
             Outcome::Crash(c) => Some((c.kind, c.detail)),
             _ => None,
         }
     }
 }
+
 
 #[cfg(unix)]
 fn signal_of(status: &std::process::ExitStatus) -> Option<String> {
@@ -286,7 +304,7 @@ pub fn run(cfg: &Config) -> Result<usize, String> {
         if std::fs::write(&current, &case.source).is_err() {
             return Err(format!("cannot write {}", current.display()));
         }
-        let outcome = runner.run(&current, &stderr_path);
+        let outcome = runner.run(&current, &stderr_path, case.source.len());
         if let Outcome::Crash(crash) = outcome {
             let key = signature(&crash);
             if cfg.known.iter().any(|k| k == &key) {
@@ -317,7 +335,7 @@ pub fn run(cfg: &Config) -> Result<usize, String> {
                         if std::fs::write(&trial_file, candidate).is_err() {
                             return false;
                         }
-                        match runner.run(&trial_file, &stderr_path) {
+                        match runner.run(&trial_file, &stderr_path, candidate.len()) {
                             Outcome::Crash(c) => c.kind == crash.kind,
                             _ => false,
                         }
@@ -442,4 +460,23 @@ fn stamp() -> String {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     now.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{budget_ms, MAX_CASE_TIMEOUT_MS};
+
+    #[test]
+    fn the_budget_grows_with_the_input() {
+        assert_eq!(budget_ms(3_000, 0), 3_000);
+        assert_eq!(budget_ms(3_000, 999_999), 3_000);
+        assert_eq!(budget_ms(3_000, 1024 * 1024), 6_000);
+        assert_eq!(budget_ms(3_000, 5 * 1024 * 1024), 18_000);
+    }
+
+    #[test]
+    fn the_budget_stops_at_the_ceiling() {
+        assert_eq!(budget_ms(3_000, 6 * 1024 * 1024), MAX_CASE_TIMEOUT_MS);
+        assert_eq!(budget_ms(3_000, 100 * 1024 * 1024), MAX_CASE_TIMEOUT_MS);
+    }
 }

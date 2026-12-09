@@ -100,10 +100,15 @@ nothing.
 
 The parent process spawns the case and treats three answers as findings: exit
 101 with a `FUZZ-PANIC` line (a panic, with the file and line), a signal (an
-abort, a stack overflow, an allocation failure), and a case that outlives
-`--timeout-ms` (a hang). The input stays on disk the whole time, so the report
-directory holds `case.md`, the shrunken `smallest.md`, and `report.txt` with the
-stderr tail and the exact command that reproduces it.
+abort, a stack overflow, an allocation failure), and a case that outlives its
+budget (a hang). The budget starts at `--timeout-ms` and grows by one base unit
+for each megabyte of source, up to a ceiling of twenty seconds: the generated
+deep templates reach six megabytes, and one of those takes three seconds to
+parse, check, format, load and run, which is healthy work rather than a hang. A
+program that really does loop forever still hits the wall, because the ceiling
+is well under any honest run. The input stays on disk the whole time, so the
+report directory holds `case.md`, the shrunken `smallest.md`, and `report.txt`
+with the stderr tail and the exact command that reproduces it.
 
 `known-defects.txt` lists signatures of defects that are already open, in the
 form `kind|stage|detail`. A case that matches one is reported as `KNOWN` and
@@ -113,10 +118,14 @@ fails again, which is what a regression should look like.
 
 ## In CI
 
-`.github/workflows/fuzz.yml` runs 8,000 cases at seed 1 on every pull request,
-and a fifteen-minute exploratory run at a different seed every night. Both are
-bounded, so a hang costs one timeout and not the job. A third job, nightly only,
-runs 2,000 cases through `jit` and 200 through `native`: the C backend costs one
+`.github/workflows/fuzz.yml` runs 2,000 cases at seed 1 on every pull request,
+in a thirty-minute job, and 8,000 cases at seed 2 every night. Both are bounded
+by case count, so the same cases run on every machine and a hang costs one
+budget rather than the job. The pull-request count is the one that fits a
+runner: 8,000 cases and a cold build together outran the twenty-minute job the
+harness first shipped with, and the nightly run carries the volume. A third
+job, nightly only, runs 2,000 cases through `jit` and 200 through `native`: the
+C backend costs one
 `cc` per case, so its case count is small and the point is that the path runs.
 
 ## What it found, and what is still open

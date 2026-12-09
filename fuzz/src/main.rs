@@ -40,7 +40,9 @@ RUN OPTIONS
   --seconds S         run for S seconds (default 60 when neither bound is given)
   --cases N           run N cases instead
   --start-index I     start at case index I (default 0)
-  --timeout-ms N      a case that outlives this is a hang (default 3000)
+  --timeout-ms N      a case that outlives its budget is a hang (default
+                      3000 ms; the budget grows by one base unit per MB of
+                      source and stops at 20000 ms)
   --stages LIST       parse,check,fmt,project,run (default: all of them), plus
                       jit and native for the Cranelift and C backends
   --stack-kb N        stack the case runs on (default 8192, the sandbox's size)
@@ -234,7 +236,7 @@ fn cmd_shrink(args: &[String]) -> Result<u8, String> {
         budget_ms: 500,
         timeout_ms: num(args, "timeout-ms")?.unwrap_or(3_000),
     };
-    let first = run.first_crash(&PathBuf::from(&file), &stderr_path);
+    let first = run.first_crash(&PathBuf::from(&file), &stderr_path, original.len());
     let Some((kind, detail)) = first else {
         println!("{file}: no crash in stages {}", stages.join(","));
         return Ok(0);
@@ -244,7 +246,7 @@ fn cmd_shrink(args: &[String]) -> Result<u8, String> {
         if std::fs::write(&trial_file, candidate).is_err() {
             return false;
         }
-        matches!(run.first_crash(&trial_file, &stderr_path), Some((k, _)) if k == kind)
+        matches!(run.first_crash(&trial_file, &stderr_path, candidate.len()), Some((k, _)) if k == kind)
     };
     let mut t = shrink::Trial::new(&mut trial, 400, 120);
     let small = shrink::shrink(&original, &mut t);
