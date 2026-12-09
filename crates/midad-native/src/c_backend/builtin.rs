@@ -26,7 +26,7 @@ impl<'a> Emitter<'a> {
             ("split", 2) => Cty::List,
             ("join", 2) => Cty::Str,
             ("push", 2) | ("set_at", 3) | ("remove_at", 2) => Cty::Val,
-            ("at", 2) => Cty::Val,
+            ("at", 2) | ("at_or", 3) => Cty::Val,
             ("put", 3) => Cty::Map,
             ("del", 2) => Cty::Map,
             ("substr", 3) => Cty::Str,
@@ -39,12 +39,27 @@ impl<'a> Emitter<'a> {
             ("type_of", 1) => Cty::Str,
             ("upper", 1) | ("lower", 1) => Cty::Str,
             ("replace", 3) => Cty::Str,
-            ("contains", 2) | ("starts_with", 2) => Cty::Bool,
+            ("contains", 2) | ("starts_with", 2) | ("ends_with", 2) => Cty::Bool,
+            ("lines", 1) => Cty::List,
             ("chars", 1) => Cty::List,
             ("trim", 1) => Cty::Str,
             ("crypto.sha256", 1) | ("hex.encode", 1) | ("random.hex", 1) => Cty::Str,
             ("crypto.hmac_sha256", 2) => Cty::Str,
             ("hex.decode", 1) => Cty::Val,
+            ("abs", 1) => match self.ty(&args[0])? {
+                Cty::Float => Cty::Float,
+                _ => Cty::Int,
+            },
+            ("min", 2) | ("max", 2) => {
+                let a = self.ty(&args[0])?;
+                let b = self.ty(&args[1])?;
+                if a == Cty::Float && b == Cty::Float {
+                    Cty::Float
+                } else {
+                    Cty::Int
+                }
+            }
+            ("round", 1) | ("floor", 1) | ("ceil", 1) => Cty::Int,
             ("unwrap_or", 2) => self.ty(&args[1])?,
             _ => return Ok(None),
         };
@@ -249,6 +264,13 @@ impl<'a> Emitter<'a> {
                 self.require(args, 0, Cty::List, "at")?;
                 format!("mx_at({}, {})", self.expr(&args[0])?, self.expr(&args[1])?)
             }
+            "at_or" => {
+                self.require(args, 0, Cty::List, "at_or")?;
+                self.require(args, 1, Cty::Int, "at_or")?;
+                let dt = self.ty(&args[2])?;
+                let d = self.expr(&args[2])?;
+                format!("mx_at_or({}, {}, {})", self.expr(&args[0])?, self.expr(&args[1])?, to_val(dt, &d))
+            }
             // The list and map builtins the interpreter covers and this backend
             // did not: the same calls in the same order, so a program that
             // edits a list or drops a key runs here too.
@@ -359,6 +381,17 @@ impl<'a> Emitter<'a> {
                 self.require(args, 1, Cty::Str, "starts_with")?;
                 format!("mx_starts_with({}, {})", self.expr(&args[0])?, self.expr(&args[1])?)
             }
+            // `ends_with(s, p)`: a byte suffix test, the other half of the
+            // prefix test above and the same answer the interpreter gives.
+            "ends_with" => {
+                self.require(args, 0, Cty::Str, "ends_with")?;
+                self.require(args, 1, Cty::Str, "ends_with")?;
+                format!("mx_ends_with({}, {})", self.expr(&args[0])?, self.expr(&args[1])?)
+            }
+            "lines" => {
+                self.require(args, 0, Cty::Str, "lines")?;
+                format!("mx_lines({})", self.expr(&args[0])?)
+            }
             // `respond(status, body)`: the map a route answers with, the same
             // shape the interpreter builds ({"status": n, "body": v}).
             "respond" => {
@@ -383,6 +416,44 @@ impl<'a> Emitter<'a> {
                 let st = self.expr(&args[0])?;
                 let b = self.expr(&args[1])?;
                 format!("mx_respond_html({st}, {b})")
+            }
+            // `abs` keeps the type it was given; a call on something that is
+            // not a number is refused by name rather than guessed at.
+            "abs" => {
+                let t = self.ty(&args[0])?;
+                let v = self.expr(&args[0])?;
+                match t {
+                    Cty::Int => format!("mx_abs_long({v})"),
+                    Cty::Float => format!("mx_abs_double({v})"),
+                    _ => return Err(refuse("abs() of something that is not a number")),
+                }
+            }
+            // `min`/`max` need two of one type: the interpreter refuses a mix
+            // too, and a silent widening here would answer a different type on
+            // this path than on that one.
+            "min" | "max" => {
+                let ta = self.ty(&args[0])?;
+                let tb = self.ty(&args[1])?;
+                let a = self.expr(&args[0])?;
+                let b = self.expr(&args[1])?;
+                match (ta, tb) {
+                    (Cty::Int, Cty::Int) => format!("mx_{name}_long({a}, {b})"),
+                    (Cty::Float, Cty::Float) => format!("mx_{name}_double({a}, {b})"),
+                    _ => {
+                        return Err(refuse(
+                            "min()/max() need two ints or two floats: convert one side with int() or float()",
+                        ))
+                    }
+                }
+            }
+            "round" | "floor" | "ceil" => {
+                let t = self.ty(&args[0])?;
+                let v = self.expr(&args[0])?;
+                match t {
+                    Cty::Int => v,
+                    Cty::Float => format!("mx_{name}_long({v})"),
+                    _ => return Err(refuse("round()/floor()/ceil() of something that is not a number")),
+                }
             }
             "type_of" => {
                 let t = self.ty(&args[0])?;

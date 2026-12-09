@@ -193,6 +193,16 @@ pub extern "C" fn midad_rt_list_at(p: i64, i: i64) -> i64 {
     list_read(p, i)
 }
 
+/// Item at index `i`, or `d` when the index is outside the list.
+#[no_mangle]
+pub extern "C" fn midad_rt_list_at_or(p: i64, i: i64, d: i64) -> i64 {
+    let (len, _) = unsafe { list_parts(p) };
+    if i < 0 || i >= len {
+        return d;
+    }
+    list_read(p, i)
+}
+
 /// The one way a native program refuses: `midad runtime error: <message>` on
 /// stderr and exit status 1, the same message core and status the interpreter
 /// and the C backend use. A panic must not unwind across the C ABI.
@@ -1716,6 +1726,125 @@ pub extern "C" fn midad_rt_float_to_int(v: f64) -> i64 {
         runtime_fail("`int`: out of range");
     }
     t as i64
+}
+
+/// `ends_with`: a byte suffix test, the other half of `starts_with`.
+#[no_mangle]
+pub extern "C" fn midad_rt_ends_with(s: i64, suffix: i64) -> i64 {
+    let hay = unsafe { block_bytes(s) };
+    let tail = unsafe { block_bytes(suffix) };
+    if tail.len() > hay.len() {
+        return 0;
+    }
+    i64::from(hay.ends_with(tail))
+}
+
+/// `lines`: one element per line, the `\r` of a CRLF file taken off, and no
+/// empty last line for text that ends in a newline. The interpreter asks
+/// `str::lines`, which does exactly this; this walks the bytes so the answer
+/// does not depend on the text being valid UTF-8.
+#[no_mangle]
+pub extern "C" fn midad_rt_lines(s: i64) -> i64 {
+    let hay = unsafe { block_bytes(s) };
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    while start < hay.len() {
+        let mut end = start;
+        while end < hay.len() && hay[end] != b'\n' {
+            end += 1;
+        }
+        let mut stop = end;
+        if stop > start && hay[stop - 1] == b'\r' {
+            stop -= 1;
+        }
+        parts.push(alloc_block(&hay[start..stop]));
+        start = end + 1;
+    }
+    list_from_owned(parts)
+}
+
+/// `abs`, `min` and `max` keep the type they were given. `abs` of the one value
+/// with no positive counterpart stops the program, the way `-` refuses
+/// overflow. `min` and `max` compare with `<` and `>`, so a NaN loses the
+/// comparison here exactly as it does in the interpreter.
+#[no_mangle]
+pub extern "C" fn midad_rt_abs_i64(v: i64) -> i64 {
+    match v.checked_abs() {
+        Some(a) => a,
+        None => runtime_fail("integer overflow"),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_abs_f64(v: f64) -> f64 {
+    if v < 0.0 {
+        -v
+    } else {
+        v
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_min_i64(a: i64, b: i64) -> i64 {
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_max_i64(a: i64, b: i64) -> i64 {
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_min_f64(a: f64, b: f64) -> f64 {
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_max_f64(a: f64, b: f64) -> f64 {
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+/// A rounded value as a whole number, refused rather than wrapped when it
+/// cannot be one: the same check and the same words `int` uses.
+fn whole(t: f64, name: &str) -> i64 {
+    if !t.is_finite() {
+        runtime_fail(&format!("{name}: cannot convert to int"));
+    }
+    if !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&t) {
+        runtime_fail(&format!("{name}: out of range"));
+    }
+    t as i64
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_round_i64(v: f64) -> i64 {
+    whole(v.round(), "`round`")
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_floor_i64(v: f64) -> i64 {
+    whole(v.floor(), "`floor`")
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_ceil_i64(v: f64) -> i64 {
+    whole(v.ceil(), "`ceil`")
 }
 
 /// Print an integer and a newline.

@@ -861,7 +861,7 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 Instr::CallInPlace { call, argc, slot } => {
                     let name = p.calls[call as usize];
                     let rest = stack.split_off(stack.len().saturating_sub(argc as usize - 1));
-                    let want_list = matches!(name, "push" | "set_at" | "remove_at" | "sort");
+                    let want_list = matches!(name, "push" | "set_at" | "remove_at" | "sort" | "sort_by");
                     let fits = matches!((want_list, &slots[slot as usize]), (true, Value::List(_)) | (false, Value::Map(_)));
                     let mut vals = Vec::with_capacity(rest.len() + 1);
                     if fits {
@@ -1269,7 +1269,7 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 // push/put O(n) and any loop building a collection O(n^2).
                 if let (Some(first), Some(fname)) = (args.first(), Some(*name)) {
                     if let ExprKind::Ident(vn) = first.kind {
-                        let want_list = matches!(fname, "push" | "set_at" | "remove_at" | "sort");
+                        let want_list = matches!(fname, "push" | "set_at" | "remove_at" | "sort" | "sort_by");
                         // `put` and `del` used to take this path too, mutating the
                         // map in its slot. Since 2026-12-08 a map value is copied
                         // on put and on del, so the answer is a new map and the
@@ -1546,6 +1546,61 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 } else {
                     return rt(span, format!("`{name}`: list must hold only ints or only strings"));
                 }
+                Ok((Value::List(l), Value::Null))
+            }
+            // Sort by a named field on each map. The language has no closures, so
+            // the field is the whole key: it must be there on every element, and
+            // the values must be one comparable type, or the program stops.
+            "sort_by" => {
+                let field = rest.into_iter().next().unwrap_or(Value::Null);
+                let Value::Str(field) = field else {
+                    return rt(span, format!("`{name}`: expected (list, string)"));
+                };
+                let items = Arc::make_mut(&mut l);
+                let mut all_int = true;
+                let mut all_float = true;
+                let mut all_str = true;
+                for v in items.iter() {
+                    let Value::Map(m) = v else {
+                        return rt(span, format!("`{name}`: every element must be a map, and one is not"));
+                    };
+                    match m.get(field.as_str()) {
+                        Some(Value::Int(_)) => {
+                            all_float = false;
+                            all_str = false;
+                        }
+                        Some(Value::Float(_)) => {
+                            all_int = false;
+                            all_str = false;
+                        }
+                        Some(Value::Str(_)) => {
+                            all_int = false;
+                            all_float = false;
+                        }
+                        Some(_) => {
+                            return rt(span, format!("`{name}`: `{field}` must be all ints, all floats or all strings"));
+                        }
+                        None => {
+                            return rt(span, format!("`{name}`: an element has no `{field}` field"));
+                        }
+                    }
+                }
+                if !(all_int || all_float || all_str) {
+                    return rt(span, format!("`{name}`: `{field}` must be all ints, all floats or all strings"));
+                }
+                items.sort_by(|x, y| {
+                    let (Value::Map(mx), Value::Map(my)) = (x, y) else {
+                        return std::cmp::Ordering::Equal;
+                    };
+                    match (mx.get(field.as_str()), my.get(field.as_str())) {
+                        (Some(Value::Int(a)), Some(Value::Int(b))) => a.cmp(b),
+                        (Some(Value::Float(a)), Some(Value::Float(b))) => {
+                            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+                        }
+                        (Some(Value::Str(a)), Some(Value::Str(b))) => a.cmp(b),
+                        _ => std::cmp::Ordering::Equal,
+                    }
+                });
                 Ok((Value::List(l), Value::Null))
             }
             _ => rt(span, format!("`{name}` is not a list edit")),
@@ -1863,6 +1918,69 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                     },
                     _ => bad("cannot convert to int"),
                 }
+            }
+            // The number helpers. `abs` keeps the type it was given; `min`
+            // and `max` answer the smaller or larger of two of the same type;
+            // the three rounding calls answer a whole number as an int. An int
+            // and a float in one call are refused rather than widened: the
+            // language has no implicit numeric conversion, and `min(1, 2.0)`
+            // quietly answering a float would be one.
+            "abs" => {
+                need(1)?;
+                match &a[0] {
+                    Value::Int(i) => match i.checked_abs() {
+                        Some(v) => Ok(Value::Int(v)),
+                        None => rt(span, "integer overflow"),
+                    },
+                    Value::Float(f) => Ok(Value::Float(if *f < 0.0 { -*f } else { *f })),
+                    other => bad(&format!("expected (number), got {}", other.type_name())),
+                }
+            }
+            // `<` and `>` rather than `f64::min`, which answers the other
+            // operand when one is NaN: the C runtime compares, so this compares
+            // the same way and a NaN loses on every path.
+            "min" | "max" => {
+                need(2)?;
+                let want = name == "min";
+                match (&a[0], &a[1]) {
+                    (Value::Int(x), Value::Int(y)) => {
+                        Ok(Value::Int(if (want && x < y) || (!want && x > y) { *x } else { *y }))
+                    }
+                    (Value::Float(x), Value::Float(y)) => {
+                        Ok(Value::Float(if (want && x < y) || (!want && x > y) { *x } else { *y }))
+                    }
+                    (Value::Int(_), Value::Float(_)) | (Value::Float(_), Value::Int(_)) => rt(
+                        span,
+                        format!("`{name}` needs two ints or two floats: convert one side with int() or float()"),
+                    ),
+                    (x, y) => bad(&format!(
+                        "expected (number, number), got ({}, {})",
+                        x.type_name(),
+                        y.type_name()
+                    )),
+                }
+            }
+            // A whole number, refused rather than wrapped when it cannot be one:
+            // the same range check `int()` makes, on the rounded value.
+            "round" | "floor" | "ceil" => {
+                need(1)?;
+                let x = match &a[0] {
+                    Value::Int(i) => return Ok(Value::Int(*i)),
+                    Value::Float(f) => *f,
+                    other => return bad(&format!("expected (number), got {}", other.type_name())),
+                };
+                let t = match name {
+                    "round" => x.round(),
+                    "floor" => x.floor(),
+                    _ => x.ceil(),
+                };
+                if !t.is_finite() {
+                    return bad("cannot convert to int");
+                }
+                if t >= 9_223_372_036_854_775_808.0 || t < -9_223_372_036_854_775_808.0 {
+                    return bad("out of range");
+                }
+                Ok(Value::Int(t as i64))
             }
             "float" => {
                 need(1)?;
@@ -2205,6 +2323,36 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 [Value::Str(s), Value::Str(p)] => Ok(Value::Bool(s.starts_with(p.as_str()))),
                 _ => bad("expected (string, string)"),
             },
+            "ends_with" => match a.as_slice() {
+                [Value::Str(s), Value::Str(p)] => Ok(Value::Bool(s.ends_with(p.as_str()))),
+                _ => bad("expected (string, string)"),
+            },
+            // One line per element. `str::lines` takes the `\r` off a CRLF file
+            // and does not answer an empty last line for text that ends in a
+            // newline, which is what a program reading a config file wants; the
+            // C backend and midad-rt split the same way by hand.
+            "lines" => {
+                need(1)?;
+                match &a[0] {
+                    Value::Str(s) => Ok(Value::List(Arc::new(
+                        s.lines().map(|l| Value::Str(l.to_string())).collect(),
+                    ))),
+                    _ => bad("expected (string)"),
+                }
+            }
+            // `at` stops the program on an index outside the list; this answers
+            // the default instead, which is the only way to read "the third item
+            // if there is one" without a length check first.
+            "at_or" => {
+                need(3)?;
+                match (&a[0], &a[1]) {
+                    (Value::List(l), Value::Int(i)) => match usize::try_from(*i).ok().filter(|i| *i < l.len()) {
+                        Some(i) => Ok(l[i].clone()),
+                        None => Ok(a[2].clone()),
+                    },
+                    _ => bad("expected (list, int, any)"),
+                }
+            }
             // SHA-256 and HMAC-SHA-256 answer lowercase hex: 64 characters,
             // the same bytes on every backend. The key is a string like the
             // message.

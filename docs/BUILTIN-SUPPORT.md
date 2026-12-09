@@ -15,12 +15,12 @@ if these rows disagree with it.
 
 | measured | count |
 | --- | ---: |
-| builtins in the table | 75 |
-| C builds | 57 |
-| C refuses by name | 14 |
+| builtins in the table | 85 |
+| C builds | 66 |
+| C refuses by name | 15 |
 | C refuses, Cranelift builds (the documented fallback) | 4 |
-| Cranelift builds | 41 |
-| Cranelift refuses by name | 34 |
+| Cranelift builds | 50 |
+| Cranelift refuses by name | 35 |
 | cells that are a probe error rather than an answer | 0 |
 
 How to read a cell:
@@ -45,10 +45,15 @@ call site. `none` means no grant is needed in any backend.
 
 | builtin | interpreter | Cranelift | C | check |
 | --- | --- | --- | --- | --- |
+| `ends_with` | ok | yes | yes | none |
 | `Err` | ok | yes | yes | none |
+| `lines` | ok | yes | yes | none |
 | `Ok` | ok | yes | yes | none |
 | `Some` | ok | yes | yes | none |
+| `abs` | ok | yes | yes | none |
 | `at` | ok | yes | yes | none |
+| `at_or` | ok | yes | yes | none |
+| `ceil` | ok | yes | yes | none |
 | `chars` | ok | yes | yes | none |
 | `contains` | ok | yes | yes | none |
 | `crypto.hmac_sha256` | ok | yes | yes | none |
@@ -68,6 +73,7 @@ call site. `none` means no grant is needed in any backend.
 | `float.fixed` | ok | yes | yes | none |
 | `float.parse` | ok | no, refused | yes | none |
 | `float_or` | ok | no, refused | yes | none |
+| `floor` | ok | yes | yes | none |
 | `fs.read` | ok | no, refused | no, refused | `fs_read`, run-time path check |
 | `fs.write` | ok | no, refused | no, refused | `fs_write`, run-time path check |
 | `get` | ok | yes | yes | none |
@@ -94,6 +100,8 @@ call site. `none` means no grant is needed in any backend.
 | `keys` | ok | yes | yes | none |
 | `len` | ok | yes | yes | none |
 | `lower` | ok | yes | no in C, Cranelift yes | none |
+| `max` | ok | yes | yes | none |
+| `min` | ok | yes | yes | none |
 | `print` | ok | yes | yes | none |
 | `push` | ok | yes | yes | none |
 | `put` | ok | yes | yes | C copies on every call, so `m = put(m, ...)` stays quadratic there (see [SPEC.md](SPEC.md)) |
@@ -103,8 +111,10 @@ call site. `none` means no grant is needed in any backend.
 | `replace` | ok | yes | yes | none |
 | `respond` | ok | no, refused | yes | none |
 | `respond_html` | ok | no, refused | yes | none |
+| `round` | ok | yes | yes | none |
 | `set_at` | ok | yes | yes | none |
 | `sort` | ok | no, refused | no, refused | none |
+| `sort_by` | ok | no, refused | no, refused | none |
 | `split` | ok | yes | yes | none |
 | `starts_with` | ok | yes | yes | none |
 | `str` | ok | yes | yes | none |

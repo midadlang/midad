@@ -119,6 +119,14 @@ A claim can also live in a file generated *from* the page that holds it.
 the source, then regenerate every export of it; the ci step named above fails
 until you do, and it names the file.
 
+The same rule covers the two committed exports, `site/index.html` and
+`site/launch/index.html`: run the site build in the same pull request that
+changes a content page, and commit the export it rewrites. A pull request that
+changes `website/content/` and leaves an export alone does not fail, and that is
+how the launch page came to be missing a command page: the content grew and the
+export did not. Re-export it rather than leaving it for the next person, whose
+diff will then carry your change and get blamed for it.
+
 `bench/score.py` dates what it prints from the commit that last touched the
 artifact it measured, so the numbers move when a commit changes a line it counts
 (`crates/**/*.rs`, `README.md`, or a document in `doc_stats()` such as
@@ -140,6 +148,21 @@ page, which is a confusing half hour if you are reading it.
 If you do find a conflict in one of those pages, it is a branch that ignored
 this: take main's copy, re-run both generators on the merged tree, and commit
 neither.
+
+One thing reads as a broken test and is not. `cargo test -p midad --test
+scoreboard_sync` on a branch fails with "the scoreboard is stale", because with
+nothing set it compares the pages against the generators, which is the
+comparison main makes and a branch is expected to be behind. The fix is never to
+regenerate: the check that matters on a branch is the one CI runs, and you can
+run either mode yourself with `MIDAD_GENERATED_CHECK`:
+
+```sh
+MIDAD_GENERATED_CHECK=pr cargo test -p midad --test scoreboard_sync    # what a pull request runs
+MIDAD_GENERATED_CHECK=skip cargo test -p midad --test scoreboard_sync  # what a push to main runs
+```
+
+`pr` asserts you left the three files alone and names any you touched, `skip`
+compares nothing, and unset compares the pages against the generators.
 
 ## Reporting a bug
 
