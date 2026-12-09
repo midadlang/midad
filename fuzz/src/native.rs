@@ -51,11 +51,37 @@ fn prepared(src: &str) -> Option<midad_core::ast::Program<'_>> {
     Some(prog)
 }
 
+/// Whether the program declares an `extern "C"` function, whose symbol the build
+/// has to link: `lib` is empty for those and names a library for a `native:` block.
+fn declares_extern(prog: &midad_core::ast::Program<'_>) -> bool {
+    prog.natives.iter().any(|n| n.lib.is_empty())
+}
+
 /// The Cranelift backend: compile every function the native subset covers.
 pub fn jit(src: &str) -> u8 {
     let Some(prog) = prepared(src) else { return 0 };
-    let _ = midad_native::compile(&prog);
-    0
+    let externs = declares_extern(&prog);
+    match midad_native::compile(&prog) {
+        Ok(_) => 0,
+        Err(e) => {
+            let msg = e.to_string();
+            // A program outside the subset is refused, and that is the designed
+            // answer: not a finding.
+            if !externs {
+                return 0;
+            }
+            // An extern program is refused because Cranelift cannot call a linked
+            // symbol yet. That refusal is excused only when it names the backend
+            // to use, and only because the program passed the checker above, so
+            // the interpreter could run it. Anything else about this program is a
+            // finding: a user told nothing, or told nothing useful.
+            if msg.contains("--backend c") {
+                return 0;
+            }
+            eprintln!("FUZZ-JIT-UNEXCUSED\t{msg}");
+            3
+        }
+    }
 }
 
 /// The C backend: build a real executable and run it. One `cc` per case, so this
@@ -74,8 +100,19 @@ pub fn c_backend(src: &str, budget_ms: u64) -> u8 {
     let out = dir.join("case");
     let built = midad_native::build_program_executable(&prog, &out.to_string_lossy()).is_ok();
     if !built {
+        // A program the backend refuses, or an `extern "C"` symbol nothing defines,
+        // which the linker is supposed to reject. A refusal is not a finding.
         let _ = std::fs::remove_dir_all(&dir);
         return 0;
+    }
+    if declares_extern(&prog) {
+        // The link is supposed to fail for a symbol nothing defines. If it starts
+        // succeeding, either the generator named a symbol the runtime already has
+        // or the link stopped being a link, and a program that compiles and then
+        // breaks at the linker is exactly what this assertion exists to catch.
+        eprintln!("FUZZ-NATIVE-LINKED\ta program whose extern symbol nothing defines was linked");
+        let _ = std::fs::remove_dir_all(&dir);
+        return 3;
     }
     eprintln!("FUZZ-NATIVE-BUILT\tthe C backend built and linked an executable");
     let spawned = Command::new(&out)

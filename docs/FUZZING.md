@@ -75,6 +75,18 @@ nothing.
 - About a quarter of the generated cases get this far: the rest carry a diagnostic
   or fall outside the native subset, which is a refusal and not a finding. A
   generator family that the backends accept every time would raise that share.
+- An `extern "C"` declaration needs the `ffi` grant keyed by the symbol, and a
+  declaration nothing calls links fine: the undefined symbol only appears when the
+  program calls it. So the assertion that matters is a program that calls an extern
+  whose symbol nothing defines, whose build must fail at the link step with
+  `undefined reference`. If such a program ever builds, the stage prints
+  `FUZZ-NATIVE-LINKED` and fails, because that is a program that compiles and then
+  breaks at the linker.
+- Cranelift refuses an extern program by name and says to build it with
+  `--backend c`. That refusal is excused only when the message names the C backend
+  and the program passed the checker, so the interpreter could have run it;
+  anything else about such a program is a finding, and a program with no extern
+  keeps the old behaviour where a subset refusal is a refusal.
 - A machine with no C compiler prints `FUZZ-SKIP no C compiler on PATH` and the
   stage does nothing, the way the C backend's own tests skip. It is a note, not a
   failure.
