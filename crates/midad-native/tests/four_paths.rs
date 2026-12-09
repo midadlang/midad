@@ -769,3 +769,11 @@ fn interpolation_with_a_decimal_count_agrees_on_every_path() {
         "let p = 12.345;\nprint(\"price {p:.2f} end\");\nlet n = 7;\nprint(\"count {n:.2f}\");\nlet neg = -2.005;\nprint(\"neg {neg:.2f}\");\nlet whole = 3.0;\nprint(\"whole {whole:.0f}\");",
     );
 }
+
+#[test]
+fn at_or_answers_the_same_default_on_every_path() {
+    agree(
+        "at-or",
+        "let xs = [\"a\", \"b\"];\nprint(at_or(xs, 0, \"none\"));\nprint(at_or(xs, 9, \"none\"));\nprint(str(at_or([1, 2], 5, 0)));\nprint(str(at_or([1.5], 3, 0.5)));",
+    );
+}

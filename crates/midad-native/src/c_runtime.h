@@ -1888,6 +1888,15 @@ static MxVal mx_at(MxList *l, long i) {
   return mx_hold(l->items[i]);
 }
 
+/* `at_or(l, i, d)`: the element at `i`, or `d` when the index is outside the
+   list. `at` answers none there, which is why this one exists; the default is
+   handed straight through, so a program that reaches for a missing index does
+   not pay for an option it never looks at. */
+static MxVal mx_at_or(MxList *l, long i, MxVal d) {
+  if (i < 0 || i >= l->len) return d;
+  return mx_hold(l->items[i]);
+}
+
 /* `set_at(l, i, v)` and `remove_at(l, i)`: the list half of the builtins the
    interpreter covers. An index outside the list is the same error there, so it
    traps here rather than writing somewhere else in memory. `set_at` changes the

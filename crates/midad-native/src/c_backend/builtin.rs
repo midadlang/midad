@@ -26,7 +26,7 @@ impl<'a> Emitter<'a> {
             ("split", 2) => Cty::List,
             ("join", 2) => Cty::Str,
             ("push", 2) | ("set_at", 3) | ("remove_at", 2) => Cty::Val,
-            ("at", 2) => Cty::Val,
+            ("at", 2) | ("at_or", 3) => Cty::Val,
             ("put", 3) => Cty::Map,
             ("del", 2) => Cty::Map,
             ("substr", 3) => Cty::Str,
@@ -264,6 +264,13 @@ impl<'a> Emitter<'a> {
             "at" => {
                 self.require(args, 0, Cty::List, "at")?;
                 format!("mx_at({}, {})", self.expr(&args[0])?, self.expr(&args[1])?)
+            }
+            "at_or" => {
+                self.require(args, 0, Cty::List, "at_or")?;
+                self.require(args, 1, Cty::Int, "at_or")?;
+                let dt = self.ty(&args[2])?;
+                let d = self.expr(&args[2])?;
+                format!("mx_at_or({}, {}, {})", self.expr(&args[0])?, self.expr(&args[1])?, to_val(dt, &d))
             }
             // The list and map builtins the interpreter covers and this backend
             // did not: the same calls in the same order, so a program that

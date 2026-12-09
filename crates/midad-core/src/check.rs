@@ -39,27 +39,65 @@ pub const BUILTIN_NAMES: &[&str] = &[
     "int_or", "float_or", "float", "float.fixed", "abs", "min", "max", "round", "floor", "ceil", "print", "push", "at", "idiv", "set_at", "remove_at", "get", "has", "put",
     "del", "keys", "Some", "Ok", "Err", "is_some", "is_none", "unwrap_or", "is_ok", "is_err", "json.parse",
     "json.at", "json.stringify", "respond", "respond_html", "eval_source", "split", "trim", "contains", "is_null",
-    "type_of", "chars", "join", "upper", "lower", "replace", "substr", "sort", "starts_with", "ends_with", "lines", "url_encode", "url_decode", "db.open",
+    "type_of", "chars", "join", "upper", "lower", "replace", "substr", "sort", "starts_with", "ends_with", "lines", "url_encode", "url_decode", "at_or", "sort_by", "db.open",
     "db.close", "db.query", "db.exec", "db.begin", "db.commit", "db.rollback", "crypto.sha256",
     "crypto.hmac_sha256", "crypto.pbkdf2_sha256", "hex.encode", "hex.decode", "random.hex", "time.now", "time.iso",
     "time.date", "time.parse", "time.add_days", "fs.read", "fs.write", "env.get",
 ];
 
-/// The builtins that change their first argument in place. `push`, `set_at` and
-/// `sort` answer nothing, so using their result is a compile error (E0260);
-/// `remove_at` answers the element it took out.
-pub fn mutates(name: &str) -> bool {
-    // `put` and `del` are not here: since 2026-12-08 a map value is copied on
-    // put and on del, so the map you pass is left alone and the answer is a new
-    // map. `midad spec` used to say they changed their first argument in place,
-    // which was true of the interpreter until that day and of the C backend
-    // until the copy landed there.
-    matches!(name, "push" | "set_at" | "remove_at" | "sort")
+/// One builtin that changes a collection its caller already holds.
+pub struct InPlace {
+    pub name: &'static str,
+    /// The kind it changes: a list, or (never, today) a map.
+    pub list: bool,
+    /// True when the call answers nothing at all, so using its result is a
+    /// compile error (E0260) and the only form it has is a statement.
+    pub only_statement: bool,
 }
 
-/// The three whose result is not a value at all.
+/// The builtins that change their first argument in place, and the two
+/// questions every path asks about them: may a call take the in-place path
+/// (the interpreter's fast path and the VM compiler both branch on it), and is
+/// the result a value at all (the checker's E0260 rule, and the note
+/// `midad spec` prints).
+///
+/// One table, because four copies of this name list is what made `sort_by`
+/// answer "unknown function" in statement position while `midad spec` listed
+/// it: the runtime's in-place path did not know the name, so the call fell
+/// through to the dispatcher for calls it does not cover. A new name belongs
+/// here and nowhere else; `tests/statement_builtins.rs` fails if a name in this
+/// table is not accepted as a bare statement call or is missing from
+/// `midad spec`.
+///
+/// `put` and `del` are not here: since 2026-12-08 a map value is copied on put
+/// and on del, so the map you pass is left alone and the answer is a new map.
+pub const IN_PLACE: &[InPlace] = &[
+    InPlace { name: "push", list: true, only_statement: true },
+    InPlace { name: "set_at", list: true, only_statement: true },
+    InPlace { name: "remove_at", list: true, only_statement: false },
+    InPlace { name: "sort", list: true, only_statement: true },
+    InPlace { name: "sort_by", list: true, only_statement: true },
+];
+
+/// The table entry for `name`, when the call changes its first argument.
+pub fn in_place(name: &str) -> Option<&'static InPlace> {
+    IN_PLACE.iter().find(|e| e.name == name)
+}
+
+/// Whether a call changes its first argument in place.
+pub fn mutates(name: &str) -> bool {
+    in_place(name).is_some()
+}
+
+/// The ones whose result is not a value at all.
 pub fn mutates_only(name: &str) -> bool {
-    matches!(name, "push" | "set_at" | "sort")
+    in_place(name).is_some_and(|e| e.only_statement)
+}
+
+/// Which collection an in-place call edits: `Some(true)` a list, `Some(false)`
+/// a map, `None` when the call is not one of them.
+pub fn in_place_kind(name: &str) -> Option<bool> {
+    in_place(name).map(|e| e.list)
 }
 
 pub fn builtin(name: &str) -> Option<(Vec<&'static [Type]>, Type)> {
@@ -96,6 +134,9 @@ pub fn builtin(name: &str) -> Option<(Vec<&'static [Type]>, Type)> {
         "print" => (vec![ALL], Void),
         "push" => (vec![&[List], ALL], Void),
         "at" => (vec![&[List], &[Int]], Any),
+        // The escape hatch for `at`, which stops the program on an index outside
+        // the list: the default comes back instead.
+        "at_or" => (vec![&[List], &[Int], ALL], Any),
         "idiv" => (vec![&[Int], &[Int]], Int),
         "set_at" => (vec![&[List], &[Int], ALL], Void),
         "remove_at" => (vec![&[List], &[Int]], Any),
@@ -134,6 +175,10 @@ pub fn builtin(name: &str) -> Option<(Vec<&'static [Type]>, Type)> {
         "replace" => (vec![&[Str], &[Str], &[Str]], Str),
         "substr" => (vec![&[Str], &[Int], &[Int]], Str),
         "sort" => (vec![&[List]], Void),
+        // Sorts in place by a named field on each map, because the language has no
+        // closures to pass a key. Refused when a field is missing or the values are
+        // not one comparable type.
+        "sort_by" => (vec![&[List], &[Str]], Void),
         "starts_with" => (vec![&[Str], &[Str]], Bool),
         "ends_with" => (vec![&[Str], &[Str]], Bool),
         // Percent-encoding for a query string or a path segment: the unreserved

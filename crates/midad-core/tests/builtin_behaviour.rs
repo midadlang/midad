@@ -183,3 +183,69 @@ fn url_decode_refuses_escapes_that_are_not_utf8() {
         .expect_err("a lone 0xFF byte is not UTF-8");
     assert!(err.contains("not valid UTF-8"), "{err}");
 }
+
+#[test]
+fn at_or_answers_the_default_outside_the_list() {
+    let out = run(
+        "```exec\nlet xs = [\"a\", \"b\"];\nprint(at_or(xs, 0, \"none\"));\nprint(at_or(xs, 2, \"none\"));\nprint(at_or(xs, -1, \"none\"));\n```\n",
+        "",
+    )
+    .expect("at_or runs");
+    assert_eq!(out, "a\nnone\nnone\n", "{out}");
+}
+
+#[test]
+fn at_or_takes_a_default_of_another_type() {
+    // The default is the whole point: `at` answers an option, and the checker
+    // refuses a program that then uses it as a value.
+    let out = run(
+        "```exec\nlet xs = [1, 2];\nprint(str(at_or(xs, 1, \"missing\")));\nprint(str(at_or(xs, 5, \"missing\")));\n```\n",
+        "",
+    )
+    .expect("at_or takes any default");
+    assert_eq!(out, "2\nmissing\n", "{out}");
+}
+
+#[test]
+fn sort_by_orders_a_list_of_maps_by_one_field() {
+    let out = run(
+        "```exec\nlet rows = [{\"n\": \"b\", \"v\": 2}, {\"n\": \"a\", \"v\": 1}];\nsort_by(rows, \"n\");\nprint(json.stringify(rows));\n```\n",
+        "",
+    )
+    .expect("sort_by runs");
+    assert_eq!(out, "[{\"n\":\"a\",\"v\":1},{\"n\":\"b\",\"v\":2}]\n", "{out}");
+}
+
+#[test]
+fn sort_by_orders_numbers_and_floats() {
+    let out = run(
+        "```exec\nlet rows = [{\"n\": 3}, {\"n\": 1}, {\"n\": 2}];\nsort_by(rows, \"n\");\nprint(json.stringify(rows));\nlet fs = [{\"n\": 2.5}, {\"n\": 1.5}];\nsort_by(fs, \"n\");\nprint(json.stringify(fs));\n```\n",
+        "",
+    )
+    .expect("sort_by runs");
+    assert_eq!(out, "[{\"n\":1},{\"n\":2},{\"n\":3}]\n[{\"n\":1.5},{\"n\":2.5}]\n", "{out}");
+}
+
+#[test]
+fn sort_by_refuses_a_field_it_cannot_compare() {
+    let err = run(
+        "```exec\nlet rows = [{\"n\": 1}, {\"m\": 2}];\nsort_by(rows, \"n\");\nprint(\"unreachable\");\n```\n",
+        "",
+    )
+    .expect_err("a missing field is refused");
+    assert!(err.contains("sort_by") && err.contains("no `n` field"), "{err}");
+
+    let err = run(
+        "```exec\nlet rows = [{\"n\": 1}, {\"n\": \"a\"}];\nsort_by(rows, \"n\");\nprint(\"unreachable\");\n```\n",
+        "",
+    )
+    .expect_err("mixed types are refused");
+    assert!(err.contains("all ints, all floats or all strings"), "{err}");
+
+    let err = run(
+        "```exec\nlet rows = [[1], [2]];\nsort_by(rows, \"n\");\nprint(\"unreachable\");\n```\n",
+        "",
+    )
+    .expect_err("a non-map element is refused");
+    assert!(err.contains("every element must be a map"), "{err}");
+}

@@ -193,6 +193,16 @@ pub extern "C" fn midad_rt_list_at(p: i64, i: i64) -> i64 {
     list_read(p, i)
 }
 
+/// Item at index `i`, or `d` when the index is outside the list.
+#[no_mangle]
+pub extern "C" fn midad_rt_list_at_or(p: i64, i: i64, d: i64) -> i64 {
+    let (len, _) = unsafe { list_parts(p) };
+    if i < 0 || i >= len {
+        return d;
+    }
+    list_read(p, i)
+}
+
 /// The one way a native program refuses: `midad runtime error: <message>` on
 /// stderr and exit status 1, the same message core and status the interpreter
 /// and the C backend use. A panic must not unwind across the C ABI.

@@ -195,6 +195,7 @@ is used as a number or a string.
 - `print(x: number|float|string|boolean|list|map|option|result|any) -> void` Writes a value and a newline to standard output.
 - `push(x: list, y: number|float|string|boolean|list|map|option|result|any) -> void` Adds one element to the end of the list, in place; the call answers nothing.
 - `at(x: list, y: number) -> any` The element at an index, as `any`. A bad index is a runtime error.
+- `at_or(x: list, y: number, z: any) -> any` The element at an index, or `z` when the index is outside the list. A negative index answers `z` too.
 - `idiv(x: number, y: number) -> number` Integer division, floored: `idiv(-7, 2)` is `-4`. A zero denominator is a runtime error.
 - `set_at(x: list, y: number, z: number|float|string|boolean|list|map|option|result|any) -> void` Replaces the element at an index, in place; the call answers nothing.
 - `remove_at(x: list, y: number) -> any` Removes the element at an index, in place, and answers the element it removed.
@@ -230,6 +231,7 @@ is used as a number or a string.
 - `replace(x: string, y: string, z: string) -> string` Every occurrence of a substring replaced with another.
 - `substr(x: string, y: number, z: number) -> string` A slice: start index and length.
 - `sort(x: list) -> void` Sorts the list in place; the call answers nothing.
+- `sort_by(x: list, y: string) -> void` Sorts a list of maps in place by the field named `y`; the call answers nothing. Refused when an element is not a map, the field is missing on one of them, or the values are not all ints, all floats or all strings: with no closures there is no key to pass, so a named field is the whole of what a key can be.
 - `starts_with(x: string, y: string) -> boolean` Whether a string starts with a prefix.
 - `ends_with(x: string, y: string) -> boolean` Whether a string ends with a suffix.
 - `url_encode(x: string) -> string` Percent-encodes a string for a query string: the unreserved set passes through and every other byte of the UTF-8 form becomes `%XX`, uppercase.
