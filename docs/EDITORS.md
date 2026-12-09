@@ -151,7 +151,19 @@ Sublime Text, TextMate, Zed and anything built on `syntect` read.
 
 ## If it disagrees with the command
 
-It should not, because it is the same three calls. When it does, the difference
-is the buffer: the editor's unsaved text is what was checked. Save the file and
-run `midad check` on it; if the two still differ, that is a bug worth an issue
-with the file, the buffer and both answers.
+It should not, because it is the same three calls, and a test holds it there.
+`crates/midad-lsp/tests/parity.rs` starts the server the way an editor does and
+compares its list with `midad check --json` for every program the repository
+ships: the 90 files under `eval/`, `examples/` and `lib/`. Code, severity, range
+and message all have to match. A diagnostic the checker gains therefore reaches
+the editor through the same pass that prints it, and one that reached a single
+front door fails that test instead of waiting for someone to notice it in an
+editor. The FFI declarations are in that test too: the sources the language's
+own error tests use are written out as files and compared both ways, so a
+`string` in an `extern "C"` signature is a refusal the editor shows, with the
+same message the command prints.
+
+The one difference the test allows for is the buffer: the editor's unsaved text
+is what was checked, and the command reads the bytes on disk. Save the file and
+run `midad check` on it; if the two still differ with the file saved, that is a
+bug worth an issue with the file, the buffer and both answers.

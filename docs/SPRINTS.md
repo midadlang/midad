@@ -1012,3 +1012,30 @@ The refusal carries `E0405`, error severity, with its row in the table. It is
 the next free code in the project family (`E0402`-`E0404` are the other
 project-shape errors), so `midad explain E0405` prints it, `check --json` reports
 the code with a null position, and the table has one more row than it did.
+
+## The editor's list is the command's list (2026-12-09)
+
+Before this: `midad-lsp` published what `midad check` prints because both make
+the same three checker calls (`project::load`, `project::analyze`,
+`project::lint`), and nothing failed if that stopped being true. A diagnostic
+added to the checker reached the editor only as long as nobody broke the wire,
+and the failure would show up as a developer who saw the error after a build
+instead of while typing.
+
+After this: `crates/midad-lsp/tests/parity.rs` starts the server over a pipe the
+way an editor does, opens a file, and compares its `publishDiagnostics` with
+`midad check --json` on the same file. Measured, not asserted:
+
+- 90 programs, every `.md` file under `eval/`, `examples/` and `lib/`, compared
+  on code, severity, start and end position, and message: 0 disagreements. The
+  corpus is not a pair of empty lists: it reports errors and warnings across a
+  dozen codes, E0001, E0200, E0222, E0243, E0254, E0300 and W007 among them.
+- The three FFI declarations the language's own error tests use, written out as
+  files: a `string` argument, a `string` return, and a `number` signature that is
+  allowed. With `extern` in the checker, the two string cases are refused on both
+  sides with the same message ("cannot cross into C", "cannot cross back from
+  C") and the same range, and the allowed one gets the `ffi` grant refusal from
+  both.
+
+The run takes about six seconds in a debug build, because it starts one server
+for all 93 files rather than one per file.
