@@ -41,6 +41,7 @@ impl<'a> Emitter<'a> {
             ("replace", 3) => Cty::Str,
             ("contains", 2) | ("starts_with", 2) | ("ends_with", 2) => Cty::Bool,
             ("lines", 1) => Cty::List,
+            ("url_encode", 1) | ("url_decode", 1) => Cty::Str,
             ("chars", 1) => Cty::List,
             ("trim", 1) => Cty::Str,
             ("crypto.sha256", 1) | ("hex.encode", 1) | ("random.hex", 1) => Cty::Str,
@@ -391,6 +392,14 @@ impl<'a> Emitter<'a> {
             "lines" => {
                 self.require(args, 0, Cty::Str, "lines")?;
                 format!("mx_lines({})", self.expr(&args[0])?)
+            }
+            "url_encode" => {
+                self.require(args, 0, Cty::Str, "url_encode")?;
+                format!("mx_url_encode({})", self.expr(&args[0])?)
+            }
+            "url_decode" => {
+                self.require(args, 0, Cty::Str, "url_decode")?;
+                format!("mx_url_decode({})", self.expr(&args[0])?)
             }
             // `respond(status, body)`: the map a route answers with, the same
             // shape the interpreter builds ({"status": n, "body": v}).

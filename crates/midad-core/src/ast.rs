@@ -201,6 +201,8 @@ pub struct FunctionBlock<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct NativeBridge<'a> {
     pub name: &'a str,
+    /// The library a `native:` block names, or empty for an `extern "C" fn`,
+    /// whose symbol is linked into the program by the build.
     pub lib: &'a str,
     pub symbol: &'a str,
     pub params: Vec<Type>,

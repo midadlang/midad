@@ -36,6 +36,25 @@ fn e0004_invalid_module_name() {
     expect("E0004", "---\nmidad: \"0.1\"\nmodule: \"not a name\"\n---\n\n```exec\nprint(1);\n```\n");
 }
 
+/// A midad string is a reference-counted object, not a `char *`, and there is
+/// no conversion yet: a string in an extern signature is refused by name rather
+/// than passed as a pointer that would be wrong.
+#[test]
+fn e0306_a_string_cannot_cross_into_c() {
+    expect(
+        "E0306",
+        &format!("{HEAD}```fn\nextern \"C\" fn strlen(s: string): number;\n```\n```exec\nprint(1);\n```\n"),
+    );
+}
+
+#[test]
+fn e0306_a_string_cannot_cross_back_from_c() {
+    expect(
+        "E0306",
+        &format!("{HEAD}```fn\nextern \"C\" fn getenv(name: number): string;\n```\n```exec\nprint(1);\n```\n"),
+    );
+}
+
 #[test]
 fn e0120_state_without_initial_value() {
     expect("E0120", &format!("{HEAD}\n```state\ncount: number;\n```\n"));
