@@ -68,6 +68,14 @@ the number the tool prints.
   in the same commit, written for someone using the tool rather than someone
   reading the diff. Published entries are dated snapshots: never rewrite one, add
   a new bullet that supersedes it.
+- **A changelog entry is a page of its own.** Every user-visible change gets one
+  file in `website/content/changelog/`, named by the slug you want in its URL,
+  with `title`, `description`, `date` and `pr` in the frontmatter; the build
+  refuses the page, by name, when one of them is missing or the wrong shape.
+  Write it for a reader who was not there: one short paragraph, then a line that
+  starts "What you can do now:". Link it from the `CHANGELOG.md` bullet for the
+  same change, so the changelog file stays the index and the page holds the
+  detail.
 - **Sprints.** Work is logged in `docs/SPRINTS.md` with what was measured before
   and after.
 
