@@ -75,6 +75,11 @@ nothing.
 - About a quarter of the generated cases get this far: the rest carry a diagnostic
   or fall outside the native subset, which is a refusal and not a finding. A
   generator family that the backends accept every time would raise that share.
+- A tenth of the generated programs are an `extern "C"` family: one to three
+  declarations over `number`, `float` and `boolean`, with and without
+  `as "symbol"`, and a call to the first, which is what reaches the link step. A
+  share of them carry the shapes the checker must refuse, a string in either
+  direction and an `as` without a quoted symbol.
 - An `extern "C"` declaration needs the `ffi` grant keyed by the symbol, and a
   declaration nothing calls links fine: the undefined symbol only appears when the
   program calls it. So the assertion that matters is a program that calls an extern

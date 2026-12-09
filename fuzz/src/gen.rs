@@ -230,6 +230,12 @@ pub fn program(seed: u64, index: u64) -> Case {
             shape: "markdown",
         };
     }
+    if r.chance(10) {
+        return Case {
+            source: extern_program(&mut r),
+            shape: "extern",
+        };
+    }
     // Most of the interpreter's surface is only reached by a program that type
     // checks, and a generator that only ever exercises the parser would look
     // busy and test nothing. So a share of the cases are well typed on purpose,
@@ -279,6 +285,73 @@ pub fn program(seed: u64, index: u64) -> Case {
         shape = "damaged";
     }
     Case { source: src, shape }
+}
+
+
+/// A program that declares `extern "C"` functions and calls one.
+///
+/// The declaration needs the `ffi` grant keyed by the symbol, and a declaration
+/// nothing calls links fine, so the call is what makes the C backend's build fail
+/// at the link step, which is the refusal the harness asserts. A share of these
+/// carry the shapes the checker must refuse: a string in either direction, and an
+/// `as` without a quoted symbol.
+fn extern_program(r: &mut Rng) -> String {
+    let types = ["number", "float", "boolean"];
+    let refused = r.chance(30);
+    let decls = r.between(1, 3);
+    let mut block = String::new();
+    let mut grants: Vec<String> = Vec::new();
+    let mut call = String::new();
+    for i in 0..decls {
+        let name = format!("mx_{}{}", ident(r), i);
+        let symbol = if r.chance(30) { format!("{name}_c") } else { name.clone() };
+        let mut params: Vec<String> = Vec::new();
+        let mut ptypes: Vec<&'static str> = Vec::new();
+        for k in 0..r.between(1, 3) {
+            let t = if refused && i == 0 && k == 0 { "string" } else { r.pick(&types) };
+            ptypes.push(t);
+            params.push(format!("p{k}: {t}"));
+        }
+        let ret = if refused && i == 0 {
+            "string"
+        } else if r.chance(20) {
+            ""
+        } else {
+            r.pick(&types)
+        };
+        let as_clause = if symbol == name {
+            String::new()
+        } else if refused && r.chance(50) {
+            format!(" as {symbol}")
+        } else {
+            format!(" as \"{symbol}\"")
+        };
+        let ret_clause = if ret.is_empty() {
+            String::new()
+        } else {
+            format!(": {ret}")
+        };
+        block.push_str(&format!(
+            "extern \"C\" fn {name}({}){ret_clause}{as_clause};\n",
+            params.join(", ")
+        ));
+        grants.push(format!("\"{symbol}\""));
+        if i == 0 && !refused {
+            let args: Vec<&str> = ptypes
+                .iter()
+                .map(|t| match *t {
+                    "float" => "1.5",
+                    "boolean" => "true",
+                    _ => "1",
+                })
+                .collect();
+            call = format!("print(str({name}({})));\n", args.join(", "));
+        }
+    }
+    format!(
+        "---\nmidad: \"0.1\"\nmodule: fuzz\npermissions:\n  ffi: [{}]\n---\n\n```fn\n{block}```\n\n```exec\n{call}```\n",
+        grants.join(", ")
+    )
 }
 
 /// A template nested deeper than any hand-written page: indentation is the
