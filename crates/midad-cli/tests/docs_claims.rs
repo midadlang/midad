@@ -441,6 +441,33 @@ fn the_landing_page_states_what_the_parity_report_measures() {
         covered + refused,
         "the parity report built {buildable} examples, covered {covered} on every backend, and refuses {refused} on one backend by name"
     );
+    // Fail closed. An exclusion is the documented kind only when the program
+    // runs under the interpreter and the backend that did not build it names a
+    // different backend to use. A row excused any other way would let a real
+    // build failure leave the denominator without anyone seeing it.
+    let rows = report["rows"].as_array().expect("the report has rows");
+    for (name, backends) in report["refused_by_one_backend"]
+        .as_object()
+        .expect("checked above")
+    {
+        let row = rows
+            .iter()
+            .find(|r| r["example"].as_str() == Some(name.as_str()))
+            .unwrap_or_else(|| panic!("the report has no row for {name}"));
+        assert_eq!(
+            row["interpreter"]["exit"].as_i64(),
+            Some(0),
+            "{name} is excused as a by-design refusal, but it does not run under the interpreter"
+        );
+        for backend in backends.as_array().expect("the refused backends are a list") {
+            let b = backend.as_str().expect("a backend name");
+            let err = row[b]["error"].as_str().unwrap_or("");
+            assert!(
+                err.contains("--backend"),
+                "{name} is excused because {b} refused it, but {b}'s message does not name another backend to use"
+            );
+        }
+    }
     let mismatched = report["mismatched"]
         .as_array()
         .expect("the report lists mismatches");

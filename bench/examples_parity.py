@@ -12,7 +12,7 @@ did. `--check` exits non-zero on any mismatch, which is what CI runs.
     python3 bench/examples_parity.py            # run, write the report
     python3 bench/examples_parity.py --check    # run, write, fail on mismatch
 """
-import json, os, subprocess, sys, tempfile
+import json, os, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "target", "release", "midad")
@@ -71,6 +71,22 @@ def manifest_entry(path):
     return None
 
 
+def documented_refusal(error, backend, interpreter_exit, server):
+    """Whether a backend's failure to build is that backend's own refusal.
+
+    Fail-closed, because the alternative is a rule that reads "refused equals
+    fine" and quietly excuses a real build failure. All four must hold: the
+    program ran under the interpreter, so the source itself is not broken; it
+    is not a server example; the message says which backend to use instead; and
+    that backend is a different one from the one that refused. Anything else
+    stays a miss.
+    """
+    if server or interpreter_exit != 0:
+        return False
+    named = re.search(r"--backend\s+([a-z]+)", error)
+    return bool(named) and named.group(1) != backend
+
+
 def main():
     check = "--check" in sys.argv
     if not os.path.exists(BIN):
@@ -102,7 +118,7 @@ def main():
                 # documented answer for a program that backend cannot carry.
                 # The row still does not match all three paths, and the report
                 # names it, so the count on the landing page stays measured.
-                if "build this program with --backend" in row[backend]["error"]:
+                if documented_refusal(row[backend]["error"], backend, rc, server):
                     row.setdefault("refused_by", []).append(backend)
                 if refusal and os.path.exists(exe):
                     ok = agree = False   # a refused file must leave no binary

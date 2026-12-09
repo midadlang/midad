@@ -502,6 +502,11 @@ def area_scores(f, docs, doc_lines, speeds):
             len(refusals), ", ".join(refusals) or "none",
             len(refused_one), ", ".join("%s: %s" % (k, "/".join(v))
                                        for k, v in sorted(refused_one.items())) or "none"),
+         # Visible on the page, because a denominator that shrinks without a
+         # sentence saying why makes every other number here worth less.
+         "by-design refusals, not parity misses: %d. The rule is narrow: the program runs "
+         "under the interpreter, and the backend that cannot build it refuses by name and says "
+         "which backend to use instead. Any other failure to build stays a miss." % len(refused_one),
          ("capped at 60: no example builds on a native backend yet"
           if parity and not covered else
           "capped at 85 because parity is not enforced on every example")
