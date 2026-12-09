@@ -167,6 +167,17 @@ fn ffi_calls_libm() {
     assert_eq!(out, Ok("1\n7\n".to_string()));
 }
 
+/// An `extern "C" fn` names a symbol the build links in, so the interpreter
+/// resolves it against the process image instead of opening a library. `labs`
+/// and `isdigit` are in the C library every build links, so the test needs no
+/// object of its own.
+#[test]
+fn extern_declarations_resolve_against_the_process_image() {
+    let src = "```fn\nextern \"C\" fn labs(n: number): number;\nextern \"C\" fn isdigit(c: number): boolean;\n```\n```exec\nprint(str(labs(-7)));\nprint(str(isdigit(55)));\nprint(str(isdigit(120)));\n```\n";
+    let out = run(src, "permissions:\n  ffi: [\"labs\", \"isdigit\"]\n");
+    assert_eq!(out, Ok("7\ntrue\nfalse\n".to_string()));
+}
+
 #[test]
 fn routes_dispatch() {
     let src = "---\nmdx: \"0.1\"\nmodule: t\npermissions:\n  listen: [\"127.0.0.1:1\"]\n---\n```state\nn: number = 0;\n```\n```route:POST /inc/:by\nn = n + int(get(get(req, \"params\"), \"by\"));\nreturn respond(200, {\"n\": n});\n```\n";

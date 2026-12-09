@@ -1847,6 +1847,75 @@ pub extern "C" fn midad_rt_ceil_i64(v: f64) -> i64 {
     whole(v.ceil(), "`ceil`")
 }
 
+/// `url_encode`: the unreserved set (`A-Z a-z 0-9 - _ . ~`) passes through and
+/// every other byte of the UTF-8 form becomes `%XX`, uppercase, which is what a
+/// query string or a path segment expects.
+#[no_mangle]
+pub extern "C" fn midad_rt_url_encode(s: i64) -> i64 {
+    const HEX: [u8; 16] = *b"0123456789ABCDEF";
+    let hay = unsafe { block_bytes(s) };
+    let mut out: Vec<u8> = Vec::with_capacity(hay.len() * 3);
+    for b in hay {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(*b),
+            _ => {
+                out.push(b'%');
+                out.push(HEX[(b >> 4) as usize]);
+                out.push(HEX[(b & 15) as usize]);
+            }
+        }
+    }
+    alloc_block(&out)
+}
+
+/// One hex digit, or `None`.
+fn hexval(c: u8) -> Option<u8> {
+    match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// `url_decode`: the inverse of `url_encode`, and `+` reads as a space because
+/// that is what a query string means by it. A `%` without two hex digits and a
+/// run of escapes that is not valid UTF-8 both stop the program, as they do in
+/// the interpreter and in the C runtime.
+#[no_mangle]
+pub extern "C" fn midad_rt_url_decode(s: i64) -> i64 {
+    let hay = unsafe { block_bytes(s) };
+    let mut out: Vec<u8> = Vec::with_capacity(hay.len());
+    let mut i = 0;
+    while i < hay.len() {
+        match hay[i] {
+            b'%' => {
+                let hi = hay.get(i + 1).copied().and_then(hexval);
+                let lo = hay.get(i + 2).copied().and_then(hexval);
+                match (hi, lo) {
+                    (Some(h), Some(l)) => {
+                        out.push((h << 4) | l);
+                        i += 3;
+                    }
+                    _ => runtime_fail("`url_decode`: a `%` needs two hex digits"),
+                }
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    if std::str::from_utf8(&out).is_err() {
+        runtime_fail("`url_decode`: the escapes are not valid UTF-8");
+    }
+    alloc_block(&out)
+}
+
 /// Print an integer and a newline.
 #[no_mangle]
 pub extern "C" fn midad_rt_print_i64(v: i64) {

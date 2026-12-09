@@ -13,8 +13,13 @@ impl<'x, 'a> BP<'x, 'a> {
                 continue;
             }
             let span = Span { start: o, len: t.len() };
+            if let Some(rest) = t.strip_prefix("extern ") {
+                self.cur += 1;
+                self.extern_decl(prog, rest, o, span);
+                continue;
+            }
             let Some(rest) = t.strip_prefix("function ") else {
-                self.diags.push(err("E0111", "a ```fn block holds `function name(param: type): return {` declarations", o, t.len()));
+                self.diags.push(err("E0111", "a ```fn block holds `function name(param: type): return {` declarations, and `extern \"C\" fn name(param: type): return;` for a function the build links in", o, t.len()));
                 self.cur += 1;
                 continue;
             };
@@ -30,6 +35,89 @@ impl<'x, 'a> BP<'x, 'a> {
             self.close("function", o);
             prog.functions.push(FunctionBlock { name, params, ret, body, span, with: Vec::new() });
         }
+    }
+
+    /// `extern "C" fn name(p: type): ret;` — a C function the build links in.
+    ///
+    /// C linkage only: C++ arrives through `extern "C"` wrappers, so the symbol
+    /// this names is always a C name. An `as "symbol"` clause names the symbol
+    /// when it differs from the name the program calls.
+    fn extern_decl(&mut self, prog: &mut Program<'a>, t: &'a str, o: usize, span: Span) {
+        let Some(after_c) = t.strip_prefix("\"C\"") else {
+            self.diags.push(err("E0143", "an extern declaration is `extern \"C\" fn name(param: type): ret;`", o, t.len()));
+            return;
+        };
+        let after_c = after_c.trim_start();
+        let Some(rest) = after_c.strip_prefix("fn ") else {
+            self.diags.push(err("E0143", "an extern declaration is `extern \"C\" fn name(param: type): ret;`", o, t.len()));
+            return;
+        };
+        let ro = o + (t.len() - rest.len());
+        let Some(p_open) = rest.find('(') else {
+            self.diags.push(err("E0144", "an extern declaration needs a parameter list, `fn name()`", ro, rest.len().max(1)));
+            return;
+        };
+        let name = rest[..p_open].trim();
+        if !is_ident(name) {
+            self.diags.push(err("E0110", format!("invalid function name `{name}`"), ro, name.len().max(1)));
+            return;
+        }
+        let Some(p_close) = rest[p_open..].find(')').map(|i| i + p_open) else {
+            self.diags.push(err("E0144", "an extern declaration needs a closing `)`", ro, rest.len().max(1)));
+            return;
+        };
+        let params_txt = &rest[p_open + 1..p_close];
+        let mut params = Vec::new();
+        let mut pos = 0;
+        for part in params_txt.split(',') {
+            let lead = part.len() - part.trim_start().len();
+            let pt = part.trim();
+            let at = ro + p_open + 1 + pos + lead;
+            if !pt.is_empty() {
+                match pt.split_once(':') {
+                    Some((n, ty)) => {
+                        let n = n.trim();
+                        if !is_ident(n) {
+                            self.diags.push(err("E0130", format!("invalid parameter name `{n}`"), at, pt.len().max(1)));
+                        } else if let Some(ty) = parse_ty(ty, at + pt.len() - ty.len(), self.diags).filter(|t| *t != Type::Void) {
+                            params.push(ty);
+                        }
+                    }
+                    None => self.diags.push(err("E0130", "parameter must look like `name: type`", at, pt.len().max(1))),
+                }
+            }
+            pos += part.len() + 1;
+        }
+        let tail = rest[p_close + 1..].trim();
+        let tail = tail.strip_suffix(';').unwrap_or(tail).trim();
+        // `: ret` then an optional `as "symbol"`.
+        let (ret_txt, sym_txt) = match tail.split_once(" as ") {
+            Some((r, s)) => (r.trim(), Some(s.trim())),
+            None => (tail, None),
+        };
+        let ret = if let Some(rt) = ret_txt.strip_prefix(':') {
+            match parse_ty(rt.trim(), ro + p_close + 2, self.diags) {
+                Some(t) => t,
+                None => return,
+            }
+        } else if ret_txt.is_empty() {
+            Type::Void
+        } else {
+            self.diags.push(err("E0145", "an extern declaration ends with `: return_type;` or `;` for void", ro, t.len()));
+            return;
+        };
+        let symbol: &'a str = match sym_txt {
+            None => name,
+            Some(s) => {
+                let s = s.trim();
+                let Some(sym) = s.strip_prefix('"').and_then(|x| x.strip_suffix('"')) else {
+                    self.diags.push(err("E0146", "`as` takes the linked symbol in quotes, `as \"my_symbol\"`", ro, t.len()));
+                    return;
+                };
+                sym
+            }
+        };
+        prog.natives.push(NativeBridge { name, lib: "", symbol, params, ret, span });
     }
 
     /// `name(p: type, q: type): ret {`
