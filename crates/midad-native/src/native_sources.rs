@@ -288,10 +288,24 @@ impl NativeSources {
         if missing.is_empty() {
             return None;
         }
-        let defined: Vec<String> = objects.iter().flat_map(|o| defined_symbols(o)).collect();
+        let mut defined: Vec<String> = Vec::new();
+        let mut unreadable: Option<String> = None;
+        for object in objects {
+            match defined_symbols(object) {
+                Ok(names) => defined.extend(names),
+                Err(why) => unreadable = Some(why),
+            }
+        }
         let mut lines: Vec<String> = Vec::new();
         for sym in &missing {
             lines.push(self.missing_symbol_message(sym, &defined, declared));
+        }
+        if let Some(why) = unreadable {
+            // The link failed on its own; say what could not be read rather
+            // than pretending the exports were empty.
+            lines.push(format!(
+                "The object's exported names could not be read, so a C++ linkage problem cannot be ruled out: {why}"
+            ));
         }
         Some(lines.join("\n"))
     }
@@ -305,10 +319,7 @@ impl NativeSources {
     ) -> String {
         // A definition with C++ linkage: the object exports the mangled name,
         // so the C name the program calls does not exist.
-        let mangled = defined.iter().find(|d| {
-            d.starts_with("_Z") && d.len() > sym.len() && d.contains(sym)
-        });
-        if let Some(mangled) = mangled {
+        if let Some(mangled) = mangled_cxx_name(defined, sym) {
             let where_ = self.cxx_definition(sym);
             return match where_ {
                 Some((file, line)) => format!(
@@ -362,11 +373,11 @@ impl NativeSources {
         if declared.is_empty() {
             return Ok(());
         }
-        let defined = defined_symbols(image);
-        if defined.is_empty() {
-            // No `nm` on this machine: the linker already had its say.
-            return Ok(());
-        }
+        let defined = defined_symbols(image).map_err(|why| {
+            NativeError::Backend(format!(
+                "the linked program's symbols could not be checked: {why}"
+            ))
+        })?;
         for (sym, file) in declared {
             if defined.iter().any(|d| d == sym || d.strip_prefix('_') == Some(sym.as_str())) {
                 continue;
@@ -579,32 +590,73 @@ fn strip_comment(line: &str) -> String {
     out
 }
 
-/// Every symbol `nm` reports as defined in one object or executable. Empty when
-/// `nm` is not installed, which leaves the linker's own message as the only
-/// evidence rather than failing the build over a missing tool.
-pub fn defined_symbols(path: &Path) -> Vec<String> {
-    let Ok(output) = Command::new("nm").args(["-g", "--defined-only"]).arg(path).output() else {
-        return Vec::new();
-    };
+/// Every symbol `nm` reports as defined in one object or executable.
+///
+/// A failed `nm` is an error, not an empty list: an empty list is what a
+/// missing or unusable `nm` looks like, and it would switch off the check that
+/// a declared `extern` symbol reached the program without saying so.
+pub fn defined_symbols(path: &Path) -> Result<Vec<String>, String> {
+    // `nm -g` lists every external symbol. GNU nm also takes `--defined-only`,
+    // but the nm that ships with Xcode rejects it and fails the whole call.
+    // Ask for the plain listing and drop the undefined entries by type letter.
+    let output = Command::new("nm").arg("-g").arg(path).output().map_err(|e| {
+        format!(
+            "could not run `nm -g {}`: {e}. Install binutils for `nm`, which the Xcode command line tools also provide on macOS",
+            path.display()
+        )
+    })?;
     if !output.status.success() {
-        return Vec::new();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = stderr.trim();
+        return Err(format!(
+            "`nm -g {}` failed ({}): {}",
+            path.display(),
+            output.status,
+            if stderr.is_empty() { "no output on stderr" } else { stderr }
+        ));
     }
-    let text = String::from_utf8_lossy(&output.stdout);
+    Ok(parse_nm(&String::from_utf8_lossy(&output.stdout)))
+}
+
+/// The names in one `nm -g` listing that the object defines. Undefined entries
+/// are left out: they are what the object needs, not what it offers.
+fn parse_nm(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines() {
-        // "0000000000000000 T mx_add", or "                 U free" with no address.
-        let mut fields = line.split_whitespace();
-        let mut last = None;
-        for f in fields.by_ref() {
-            last = Some(f);
+        // "0000000000000000 T mx_add", or "                 U free" with no
+        // address. Mach-O adds a leading underscore: "0 T __Z8mx_scalexx".
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let (kind, name) = match fields.len() {
+            0 | 1 => continue,
+            2 => (fields[0], fields[1]),
+            n => (fields[n - 2], fields[n - 1]),
+        };
+        // The type letter: T/D/B/R/S for a definition, U for a reference, and
+        // lowercase for a local symbol, which is still a definition.
+        if kind.len() != 1 || !kind.chars().all(|c| c.is_ascii_alphabetic()) {
+            continue;
         }
-        if let Some(name) = last {
-            if !name.is_empty() {
-                out.push(name.to_string());
-            }
+        if matches!(kind, "U" | "u" | "v" | "w") {
+            continue;
+        }
+        if !name.is_empty() {
+            out.push(name.to_string());
         }
     }
     out
+}
+
+/// The name an object exports for `sym` when a C++ source defined it without
+/// `extern "C"`. Mach-O puts an underscore in front of every symbol, so the
+/// mangled name arrives as `__Z8mx_scalexx` there and `_Z8mx_scalexx` on ELF.
+pub fn mangled_cxx_name<'a>(defined: &'a [String], sym: &str) -> Option<&'a String> {
+    defined.iter().find(|d| {
+        let bare = match d.strip_prefix('_') {
+            Some(rest) if rest.starts_with("_Z") => rest,
+            _ => d.as_str(),
+        };
+        bare.starts_with("_Z") && bare.len() > sym.len() && bare.contains(sym)
+    })
 }
 
 /// The symbols a linker said it could not find, in the three spellings the
@@ -666,6 +718,44 @@ mod tests {
         assert_eq!(undefined_symbols(gnu), vec!["mx_add"]);
         let mac = "Undefined symbols for architecture arm64:\n  \"_mx_add\", referenced from:\n      _main in prog.o";
         assert_eq!(undefined_symbols(mac), vec!["mx_add"]);
+    }
+
+    #[test]
+    fn a_failed_nm_is_an_error_that_names_the_command() {
+        let why = defined_symbols(Path::new("/nowhere/object.o")).unwrap_err();
+        assert!(why.contains("nm -g /nowhere/object.o"), "{why}");
+        assert!(why.contains("No such file"), "the stderr is the useful part: {why}");
+    }
+
+    #[test]
+    fn both_nm_listings_give_the_names_an_object_defines() {
+        // GNU: address, type letter, name. `U` is a symbol it needs, not one it
+        // offers, so it has to be dropped even though nm prints it.
+        let gnu = "0000000000000000 T mx_add\n0000000000000000 T mx_scale\n                 U free\n                 U printf\n";
+        assert_eq!(parse_nm(gnu), vec!["mx_add", "mx_scale"]);
+        // Mach-O: same shape, one extra underscore on every symbol.
+        let mac = "0000000000000000 T _mx_add\n0000000000000000 T __Z8mx_scalexx\n                 U _free\n";
+        assert_eq!(parse_nm(mac), vec!["_mx_add", "__Z8mx_scalexx"]);
+        assert_eq!(parse_nm(""), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_mangled_name_is_found_in_either_symbol_table() {
+        let elf = vec!["_Z8mx_scalexx".to_string()];
+        assert_eq!(mangled_cxx_name(&elf, "mx_scale").map(String::as_str), Some("_Z8mx_scalexx"));
+        let macho = vec!["__Z8mx_scalexx".to_string()];
+        assert_eq!(mangled_cxx_name(&macho, "mx_scale").map(String::as_str), Some("__Z8mx_scalexx"));
+        // A plain C name, or a mangled name for something else, is not it.
+        assert!(mangled_cxx_name(&["_mx_scale".to_string()], "mx_scale").is_none());
+        assert!(mangled_cxx_name(&["_Z5otherxx".to_string()], "mx_scale").is_none());
+    }
+
+    #[test]
+    fn a_mach_o_mangled_name_is_explained() {
+        let ns = NativeSources { root: PathBuf::from("/nowhere"), ..NativeSources::empty() };
+        let said = ns.missing_symbol_message("mx_scale", &["__Z8mx_scalexx".to_string()], &[]);
+        assert!(said.contains("C++ linkage"), "{said}");
+        assert!(said.contains("__Z8mx_scalexx"), "{said}");
     }
 
     #[test]

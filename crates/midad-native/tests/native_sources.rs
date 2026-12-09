@@ -132,10 +132,8 @@ fn a_cxx_name_without_extern_c_is_explained_with_its_file_and_line() {
     assert!(!said.contains("collect2"), "a linker dump is what this replaces: {said}");
     // The mangled name in the message is the one this object really exports,
     // read back from it, not a string the test made up.
-    let defined = midad_native::native_sources::defined_symbols(&objects[0]);
-    let mangled = defined
-        .iter()
-        .find(|d| d.starts_with("_Z") && d.contains("mx_scale"))
+    let defined = midad_native::native_sources::defined_symbols(&objects[0]).expect("nm on the object");
+    let mangled = midad_native::native_sources::mangled_cxx_name(&defined, "mx_scale")
         .unwrap_or_else(|| panic!("the object exports no mangled mx_scale: {defined:?}"));
     assert!(said.contains(mangled.as_str()), "the message quotes {mangled}, which the object exports: {said}");
 }
