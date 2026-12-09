@@ -306,3 +306,16 @@ jobs:
         run: |
           cargo install cargo-audit --locked
           cargo audit
+
+  # A conflicted file once shipped with its markers intact: the merge resolved
+  # the files everyone remembered, a generator's failure was silenced, and `git
+  # add -A` took the rest, so the page looked fine and was broken. This is the
+  # gate for the whole class and it costs a few seconds.
+  markers:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: no merge conflict markers in the tracked tree
+        run: ./scripts/check-conflict-markers.sh
