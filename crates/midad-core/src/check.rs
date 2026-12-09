@@ -39,27 +39,65 @@ pub const BUILTIN_NAMES: &[&str] = &[
     "int_or", "float_or", "float", "float.fixed", "abs", "min", "max", "round", "floor", "ceil", "print", "push", "at", "idiv", "set_at", "remove_at", "get", "has", "put",
     "del", "keys", "Some", "Ok", "Err", "is_some", "is_none", "unwrap_or", "is_ok", "is_err", "json.parse",
     "json.at", "json.stringify", "respond", "respond_html", "eval_source", "split", "trim", "contains", "is_null",
-    "type_of", "chars", "join", "upper", "lower", "replace", "substr", "sort", "starts_with", "ends_with", "lines", "at_or", "sort_by", "db.open",
+    "type_of", "chars", "join", "upper", "lower", "replace", "substr", "sort", "starts_with", "ends_with", "lines", "url_encode", "url_decode", "at_or", "sort_by", "db.open",
     "db.close", "db.query", "db.exec", "db.begin", "db.commit", "db.rollback", "crypto.sha256",
     "crypto.hmac_sha256", "crypto.pbkdf2_sha256", "hex.encode", "hex.decode", "random.hex", "time.now", "time.iso",
     "time.date", "time.parse", "time.add_days", "fs.read", "fs.write", "env.get",
 ];
 
-/// The builtins that change their first argument in place. `push`, `set_at` and
-/// `sort` answer nothing, so using their result is a compile error (E0260);
-/// `remove_at` answers the element it took out.
-pub fn mutates(name: &str) -> bool {
-    // `put` and `del` are not here: since 2026-12-08 a map value is copied on
-    // put and on del, so the map you pass is left alone and the answer is a new
-    // map. `midad spec` used to say they changed their first argument in place,
-    // which was true of the interpreter until that day and of the C backend
-    // until the copy landed there.
-    matches!(name, "push" | "set_at" | "remove_at" | "sort" | "sort_by")
+/// One builtin that changes a collection its caller already holds.
+pub struct InPlace {
+    pub name: &'static str,
+    /// The kind it changes: a list, or (never, today) a map.
+    pub list: bool,
+    /// True when the call answers nothing at all, so using its result is a
+    /// compile error (E0260) and the only form it has is a statement.
+    pub only_statement: bool,
 }
 
-/// The three whose result is not a value at all.
+/// The builtins that change their first argument in place, and the two
+/// questions every path asks about them: may a call take the in-place path
+/// (the interpreter's fast path and the VM compiler both branch on it), and is
+/// the result a value at all (the checker's E0260 rule, and the note
+/// `midad spec` prints).
+///
+/// One table, because four copies of this name list is what made `sort_by`
+/// answer "unknown function" in statement position while `midad spec` listed
+/// it: the runtime's in-place path did not know the name, so the call fell
+/// through to the dispatcher for calls it does not cover. A new name belongs
+/// here and nowhere else; `tests/statement_builtins.rs` fails if a name in this
+/// table is not accepted as a bare statement call or is missing from
+/// `midad spec`.
+///
+/// `put` and `del` are not here: since 2026-12-08 a map value is copied on put
+/// and on del, so the map you pass is left alone and the answer is a new map.
+pub const IN_PLACE: &[InPlace] = &[
+    InPlace { name: "push", list: true, only_statement: true },
+    InPlace { name: "set_at", list: true, only_statement: true },
+    InPlace { name: "remove_at", list: true, only_statement: false },
+    InPlace { name: "sort", list: true, only_statement: true },
+    InPlace { name: "sort_by", list: true, only_statement: true },
+];
+
+/// The table entry for `name`, when the call changes its first argument.
+pub fn in_place(name: &str) -> Option<&'static InPlace> {
+    IN_PLACE.iter().find(|e| e.name == name)
+}
+
+/// Whether a call changes its first argument in place.
+pub fn mutates(name: &str) -> bool {
+    in_place(name).is_some()
+}
+
+/// The ones whose result is not a value at all.
 pub fn mutates_only(name: &str) -> bool {
-    matches!(name, "push" | "set_at" | "sort" | "sort_by")
+    in_place(name).is_some_and(|e| e.only_statement)
+}
+
+/// Which collection an in-place call edits: `Some(true)` a list, `Some(false)`
+/// a map, `None` when the call is not one of them.
+pub fn in_place_kind(name: &str) -> Option<bool> {
+    in_place(name).map(|e| e.list)
 }
 
 pub fn builtin(name: &str) -> Option<(Vec<&'static [Type]>, Type)> {
@@ -143,6 +181,12 @@ pub fn builtin(name: &str) -> Option<(Vec<&'static [Type]>, Type)> {
         "sort_by" => (vec![&[List], &[Str]], Void),
         "starts_with" => (vec![&[Str], &[Str]], Bool),
         "ends_with" => (vec![&[Str], &[Str]], Bool),
+        // Percent-encoding for a query string or a path segment: the unreserved
+        // set passes through and every other byte becomes %XX, uppercase. The
+        // decoder is its inverse and reads `+` as a space, which is what a
+        // query string means by it.
+        "url_encode" => (vec![&[Str]], Str),
+        "url_decode" => (vec![&[Str]], Str),
         // The other half of `split`: a file read as text, one line per element,
         // with the `\r` of a CRLF file already off and no empty last line for a
         // file that ends in a newline.
@@ -473,6 +517,12 @@ fn compat(want: Type, got: Type) -> bool {
     want == got || want == Any || got == Any
 }
 
+/// The types an `extern "C"` signature can carry: a 64-bit integer, a double,
+/// and a boolean as an int 0/1. Anything else has no conversion yet.
+fn crosses(t: Type) -> bool {
+    matches!(t, Type::Int | Type::Float | Type::Bool)
+}
+
 /// A name without its module prefix: `store__add` reads as `add` in a message
 /// about the name itself, because the module is not what is being criticized.
 fn unmodule(n: &str) -> &str {
@@ -493,11 +543,47 @@ pub fn check<'a>(prog: &Program<'a>) -> Vec<Diagnostic> {
     let perms = &prog.front.permissions;
 
     for n in &prog.natives {
-        if !has_perm(&perms.ffi, n.lib) {
+        // A `native:` block names a library to open; an `extern "C" fn` names a
+        // symbol the build links in. Both are the `ffi` grant, keyed by whatever
+        // the declaration named.
+        let key = if n.lib.is_empty() { n.symbol } else { n.lib };
+        if !has_perm(&perms.ffi, key) {
+            let what = if n.lib.is_empty() { "linked symbol" } else { "native library" };
             cx.diags.push(
-                Diagnostic::new("E0301", format!("native library `{}` requires the `ffi` permission", n.lib), n.span.start, n.span.len)
-                    .help(format!("add `ffi: [\"{}\"]` under `permissions:` in the frontmatter", n.lib)),
+                Diagnostic::new("E0301", format!("{what} `{key}` requires the `ffi` permission"), n.span.start, n.span.len)
+                    .help(format!("add `ffi: [\"{key}\"]` under `permissions:` in the frontmatter")),
             );
+        }
+        // What crosses: a 64-bit number, a double, and a boolean as an int 0/1.
+        // A string has no conversion yet (a midad string is a reference-counted
+        // object, not a `char *`), and a list or map has no C shape at all, so a
+        // signature naming one is refused here rather than passed as a pointer
+        // that would be wrong.
+        if n.lib.is_empty() {
+            for (i, t) in n.params.iter().enumerate() {
+                if !crosses(*t) {
+                    cx.diags.push(
+                        Diagnostic::new(
+                            "E0306",
+                            format!("argument {} of `{}` is a `{}`, and a `{}` cannot cross into C", i + 1, n.name, t.name(), t.name()),
+                            n.span.start,
+                            n.span.len,
+                        )
+                        .help("an `extern \"C\"` signature takes `number`, `float` and `boolean`: a string has no C conversion yet"),
+                    );
+                }
+            }
+            if n.ret != Type::Void && !crosses(n.ret) {
+                cx.diags.push(
+                    Diagnostic::new(
+                        "E0306",
+                        format!("`{}` returns a `{}`, and a `{}` cannot cross back from C", n.name, n.ret.name(), n.ret.name()),
+                        n.span.start,
+                        n.span.len,
+                    )
+                    .help("an `extern \"C\"` signature takes `number`, `float` and `boolean`: a string has no C conversion yet"),
+                );
+            }
         }
         cx.define(n.name, Sig { params: n.params.clone(), ret: n.ret }, n.span);
     }

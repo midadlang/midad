@@ -63,6 +63,10 @@ impl<'a> Emitter<'a> {
                     // it to the fallback, which the checker already tied to it
                     return Ok(Cty::Str);
                 }
+                if let Some(n) = self.natives.iter().find(|n| n.name == *name) {
+                    return ty_of_ast(n.ret)
+                        .ok_or_else(|| refuse(&format!("calling void extern `{name}` in an expression")));
+                }
                 match self.funcs.get(name) {
                     Some((_, Some(r))) => Ok(*r),
                     Some((_, None)) => Err(refuse(&format!("calling void function `{name}` in an expression"))),
@@ -351,6 +355,24 @@ impl<'a> Emitter<'a> {
                     "`ai:intent {name}`: a native build has no model, and the intent has no fallback to use instead"
                 ))),
             };
+        }
+        if let Some(n) = self.natives.iter().find(|n| n.name == *name) {
+            if n.params.len() != args.len() {
+                return Err(refuse(&format!("arity mismatch calling `{name}`")));
+            }
+            let mut vals = Vec::new();
+            for (i, a) in args.iter().enumerate() {
+                let at = self.ty(a)?;
+                let code = self.expr(a)?;
+                let want = ty_of_ast(n.params[i]).ok_or_else(|| {
+                    refuse(&format!("argument {} of `{name}` has a type this backend cannot pass", i + 1))
+                })?;
+                vals.push(
+                    self.coerce(at, want, code)
+                        .map_err(|_| refuse(&format!("argument {} of `{name}` has the wrong type", i + 1)))?,
+                );
+            }
+            return Ok(format!("{}({})", n.symbol, vals.join(", ")));
         }
         let (params, _) = self
             .funcs

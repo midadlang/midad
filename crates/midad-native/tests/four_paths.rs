@@ -77,6 +77,40 @@ fn run_bin(path: &std::path::Path) -> Result<String, String> {
     }
 }
 
+/// An `extern "C"` declaration is a symbol the build links in: the interpreter
+/// finds it in the process image and the C backend calls it directly, so both
+/// must print the same bytes. Cranelift has no call path for a linked symbol,
+/// which is why this comparison allows it to refuse.
+#[test]
+fn an_extern_declaration_agrees_on_the_interpreter_and_c() {
+    // `labs` is `long(long)` in the C library, the same width a midad `number`
+    // crosses as, so the emitted prototype agrees with the linked one.
+    let text = "---\nmidad: \"0.1\"\nmodule: t\npermissions:\n  ffi: [\"labs\"]\n---\n```fn\nextern \"C\" fn labs(n: number): number;\n```\n```exec\nprint(str(labs(-7)));\nprint(str(labs(9)));\n```\n";
+    agree_source("extern", text.to_string(), true);
+}
+
+/// The refusal has to say which declaration and which backend to use, or a user
+/// is left with a native build that quietly cannot call their function.
+#[test]
+fn cranelift_refuses_an_extern_by_name() {
+    let src: &'static str = Box::leak(
+        "---\nmidad: \"0.1\"\nmodule: t\npermissions:\n  ffi: [\"labs\"]\n---\n```fn\nextern \"C\" fn labs(n: number): number;\n```\n```exec\nprint(str(labs(-7)));\n```\n"
+            .to_string()
+            .into_boxed_str(),
+    );
+    let (p, d) = midad_core::analyze(src);
+    assert!(d.iter().all(|x| x.is_warning()), "{d:?}");
+    let p = p.expect("program");
+    let out = tmp("extern-refuse").join("prog");
+    match midad_native::build_program_executable(&p, out.to_str().expect("utf-8")) {
+        Err(midad_native::NativeError::Unsupported(msg)) => {
+            assert!(msg.contains("--backend c"), "the refusal must point at the backend that can call it: {msg}");
+            assert!(msg.contains("labs"), "the refusal must name the declaration: {msg}");
+        }
+        other => panic!("expected a refusal by name, got {other:?}"),
+    }
+}
+
 fn agree(label: &str, body: &str) {
     agree_inner(label, body, false);
 }
@@ -475,6 +509,22 @@ fn ends_with_and_lines_agree_on_every_path() {
     agree(
         "lines",
         "print(join(lines(\"one\\ntwo\\nthree\\n\"), \"|\"));\nprint(str(len(lines(\"\"))));\nprint(str(len(lines(\"\\n\"))));\nprint(str(len(lines(\"a\"))));\nprint(join(lines(\"a\\n\\nb\"), \"|\"));",
+    );
+}
+
+/// `url_encode` and `url_decode`: percent-encoding for a query string, and the
+/// inverse that reads `+` as a space. The vectors cover the unreserved set, the
+/// three bytes that mean something in a query, a multi-byte character, the empty
+/// string, and `%2B` (an encoded plus, which must not come back as a space).
+#[test]
+fn url_encode_and_decode_agree_on_every_path() {
+    agree(
+        "url_encode",
+        "print(url_encode(\"a b&c=d/\u{e9}\"));\nprint(url_encode(\"AZaz09-_.~\"));\nprint(\"[\" + url_encode(\"\") + \"]\");\nprint(url_encode(\"?a=1&b=2\"));",
+    );
+    agree(
+        "url_decode",
+        "print(\"[\" + url_decode(\"a+b%20c\") + \"]\");\nprint(\"[\" + url_decode(\"%2B%20\") + \"]\");\nprint(url_decode(\"a%20b%26c%3Dd%2F%C3%A9\"));\nprint(\"[\" + url_decode(\"\") + \"]\");",
     );
 }
 

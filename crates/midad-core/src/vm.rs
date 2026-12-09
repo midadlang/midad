@@ -138,14 +138,14 @@ const BUILTINS: &[&str] = &[
 /// variable holding the right kind of collection, and the kind each works on
 /// (true: a list, false: a map).
 fn in_place_kind(name: &str) -> Option<bool> {
+    // `true`: the call changes its first argument in place and answers nothing.
+    // `false`: it answers a new collection and leaves the argument alone, so it
+    // takes the in-place path only when the answer is stored straight back into
+    // that same slot (`m = put(m, ...)`). The names live in one table in
+    // `check`, which the interpreter's in-place path reads too.
     match name {
-        // `true`: the call changes its first argument in place and answers
-        // nothing. `false`: it answers a new collection and leaves the argument
-        // alone, so it takes the in-place path only when the answer is stored
-        // straight back into that same slot (`m = put(m, ...)`).
-        "push" | "set_at" | "remove_at" | "sort" | "sort_by" => Some(true),
         "put" | "del" => Some(false),
-        _ => None,
+        other => crate::check::in_place_kind(other),
     }
 }
 

@@ -234,6 +234,8 @@ is used as a number or a string.
 - `sort_by(x: list, y: string) -> void` Sorts a list of maps in place by the field named `y`; the call answers nothing. Refused when an element is not a map, the field is missing on one of them, or the values are not all ints, all floats or all strings: with no closures there is no key to pass, so a named field is the whole of what a key can be.
 - `starts_with(x: string, y: string) -> boolean` Whether a string starts with a prefix.
 - `ends_with(x: string, y: string) -> boolean` Whether a string ends with a suffix.
+- `url_encode(x: string) -> string` Percent-encodes a string for a query string: the unreserved set passes through and every other byte of the UTF-8 form becomes `%XX`, uppercase.
+- `url_decode(x: string) -> string` The inverse, reading `+` as a space; a `%` without two hex digits and escapes that are not valid UTF-8 stop the program.
 - `db.open(x: string) -> number` Opens a SQLite database and answers a connection. Needs `db`.
 - `db.close(x: number) -> any` Closes a connection.
 - `db.query(x: number, y: string, z: list) -> list` Runs a query with bound parameters and answers a list of row maps, at most 10,000.

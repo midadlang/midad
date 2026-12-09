@@ -1,5 +1,6 @@
 //! Behaviour for the builtins no other test names: `respond_html`,
-//! `eval_source`, `crypto.pbkdf2_sha256` and `env.get`. Each test drives the
+//! `eval_source`, `crypto.pbkdf2_sha256`, `env.get`, and the refusals
+//! `url_decode` makes on input that is not an escape it can answer for. Each test drives the
 //! builtin through the runtime and asserts what it does, not that the name
 //! exists, so a change that breaks one of them fails here.
 #![allow(clippy::expect_used)]
@@ -153,6 +154,34 @@ fn rounding_an_int_answers_the_same_int() {
     )
     .expect("rounds an int");
     assert_eq!(out, "7\n7\n7\n");
+}
+
+#[test]
+fn url_encode_and_decode_round_trip() {
+    let out = run(
+        "```exec\nprint(url_decode(url_encode(\"a b&c=d/\u{e9}?\")));\n```\n",
+        "",
+    )
+    .expect("round trip");
+    assert_eq!(out, "a b&c=d/\u{e9}?\n");
+}
+
+#[test]
+fn url_decode_refuses_a_percent_without_two_hex_digits() {
+    for body in [
+        "```exec\nprint(url_decode(\"a%zz\"));\nprint(\"unreachable\");\n```\n",
+        "```exec\nprint(url_decode(\"a%2\"));\n```\n",
+    ] {
+        let err = run(body, "").expect_err("a bad escape is refused");
+        assert!(err.contains("needs two hex digits"), "{err}");
+    }
+}
+
+#[test]
+fn url_decode_refuses_escapes_that_are_not_utf8() {
+    let err = run("```exec\nprint(url_decode(\"%FF\"));\n```\n", "")
+        .expect_err("a lone 0xFF byte is not UTF-8");
+    assert!(err.contains("not valid UTF-8"), "{err}");
 }
 
 #[test]
