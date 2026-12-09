@@ -15,12 +15,14 @@ something that behaves differently:
 
 ```
 $ midad build m1.md --native-all --backend cranelift -o m1cl
-native build failed: unsupported in native subset: a whole-program native
-build runs `exec`, its functions and its commands, and cannot serve HTTP (routes)
+no native build for this program: the Cranelift backend does not cover it: a
+whole-program native build runs `exec`, its functions and its commands, and
+cannot serve HTTP (routes); `midad run` runs it in the interpreter
 
-$ midad build cl1.md --native-all --backend cranelift -o cl1cl
-native build failed: unsupported in native subset: call to non-native function
-crypto.sha256 in native subset
+$ midad build s1.md --native-all --backend cranelift -o s1cl
+no native build for this program: the Cranelift backend does not cover it: call
+to non-native function sort in native subset; `midad run` runs it in the
+interpreter
 
 $ midad build cl1.md --native-all -o cl1c
 built cl1c (native executable via C, whole program)
