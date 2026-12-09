@@ -759,6 +759,54 @@ fn manifest_request_budget(root: &Path) -> Option<u64> {
     None
 }
 
+/// Where a build writes when `-o` is not given. A file path loses its `.md`
+/// extension, which is what every caller passed before projects were built by
+/// directory. A directory has no name of its own, so `midad build . --native-all`
+/// used to hand the directory to the linker as the output and failed with
+/// `cannot open output file .: Is a directory`; the name now comes from
+/// `[project] name` in `midad.toml`, or from the entry file's stem when the
+/// manifest names no project, and the binary lands inside the directory.
+fn default_output(path: &str) -> String {
+    let p = Path::new(path);
+    if !p.is_dir() {
+        return path.trim_end_matches(".md").to_string();
+    }
+    let manifest = std::fs::read_to_string(p.join("midad.toml")).ok();
+    let name = manifest
+        .as_deref()
+        .and_then(manifest_name)
+        .or_else(|| {
+            manifest
+                .as_deref()
+                .and_then(manifest_entry)
+                .map(|e| Path::new(&e).file_stem().and_then(|s| s.to_str()).unwrap_or("main").to_string())
+        })
+        .or_else(|| p.file_name().and_then(|s| s.to_str()).map(str::to_string))
+        .unwrap_or_else(|| "program".to_string());
+    p.join(name).to_string_lossy().to_string()
+}
+
+/// `name` under `[project]`, the same hand-written reading as `entry`.
+fn manifest_name(text: &str) -> Option<String> {
+    let mut in_project = false;
+    for line in text.lines() {
+        let l = line.trim();
+        if l.starts_with('[') {
+            in_project = l == "[project]";
+            continue;
+        }
+        if !in_project {
+            continue;
+        }
+        if let Some(v) = l.strip_prefix("name") {
+            let v = v.trim_start().strip_prefix('=')?.trim();
+            let v = v.strip_prefix('"').and_then(|v| v.strip_suffix('"')).or_else(|| v.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))?;
+            return Some(v.to_string());
+        }
+    }
+    None
+}
+
 fn manifest_entry(text: &str) -> Option<String> {
     let mut in_project = false;
     for line in text.lines() {
@@ -798,9 +846,11 @@ const USAGE: &str = "usage:
                                         prints one object, program output in it
   midad test  <file.md|dir> [--json]    run the `test` blocks: one line per test
                                         and a count, exit 1 if any failed
-  midad build <file.md> [-o OUT] [--json]  bundle interpreter + source into one executable
-  midad build <file.md> --native FN [-o OUT]   AOT-compile function FN to a native executable
-  midad build <file.md> --native-all [-o OUT] [--backend auto|c|cranelift]
+  midad build <file.md|dir> [-o OUT] [--json]
+                                        bundle interpreter + source into one executable
+  midad build <file.md|dir> --native FN [-o OUT]
+                                        AOT-compile function FN to a native executable
+  midad build <file.md|dir> --native-all [-o OUT] [--backend auto|c|cranelift]
                                       AOT-compile the whole program (exec + functions);
                                       auto uses C when available, else Cranelift
   midad fmt   <path> [--check|--stdout]  a file, or a directory (every .md under it)
@@ -1371,7 +1421,12 @@ fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdRep
             None => ExitCode::FAILURE,
         };
     }
-    let out = flags.iter().position(|f| f == "-o").and_then(|i| flags.get(i + 1)).cloned().unwrap_or_else(|| path.trim_end_matches(".md").to_string());
+    let out = flags
+        .iter()
+        .position(|f| f == "-o")
+        .and_then(|i| flags.get(i + 1))
+        .cloned()
+        .unwrap_or_else(|| default_output(path));
     // Everything past this point is the long, silent half of a build: emitting
     // C, running `cc`, linking. The line is what says it is still working.
     // Held until the function returns; dropping it erases the line.

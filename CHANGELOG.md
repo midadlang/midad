@@ -10,6 +10,10 @@ what changed and what to do about it.
 
 - **A native build's refusal says each fact once.** `midad build --native-all` used to weld the two layers into one sentence: "the C backend does not cover it (the C backend does not cover this yet: argument 1 of `split` has the wrong type is not supported there), and the Cranelift backend refused it too (unsupported in native subset: call to non-native function json.parse in native subset (in function `midad_cmd_remote`))". Each backend now gives its own reason once, after a colon, and a command is named the way the program names it: "no native build for this program: the C backend does not cover it: argument 1 of `split` has the wrong type; the Cranelift backend refused it too: call to non-native function json.parse in native subset (in function `remote`); `midad run` runs it in the interpreter". A C compiler that fails is reported once, as "the C backend could not build it: cc failed with exit status: 1; kept app.c", where it used to stack two prefixes in front of cc's own words. What to do: nothing; no behaviour changed, and a script that matched the old prefixes on stderr should match the new words. [What changed](https://midad.dev/changelog/a-refusal-says-each-reason-once/)
 
+### Fixed
+
+- **`midad build .` writes the binary beside the project instead of over it.** Building a directory without `-o` handed that directory to the linker as the output file and failed with `cannot open output file .: Is a directory`, which made `midad build . --native-all --backend c` — the command a project's own README gives — impossible to run. The name now comes from `[project] name` in `midad.toml`, or from the entry file's stem when the manifest names no project, and the binary is written inside the directory: `midad build . --native-all` in a project named `ffi` writes `./ffi`. An explicit `-o` still wins, and a file argument behaves exactly as before. What to do: nothing, unless a script relied on the failure.
+
 ### Added
 
 - **A served program can say how long one request may take.**
