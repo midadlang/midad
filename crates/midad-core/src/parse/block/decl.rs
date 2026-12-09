@@ -230,7 +230,9 @@ impl<'x, 'a> BP<'x, 'a> {
                             let (fo, fl) = self.lines[self.cur];
                             let fl = strip_comment(fl);
                             self.cur += 1;
-                            let fb = fl.strip_suffix(';').unwrap_or(fl);
+                            // A field ends with `;` or `,`: the docs write `name: type;`, and a
+                            // table row is usually written with commas, so both parse.
+                            let fb = fl.strip_suffix(';').or_else(|| fl.strip_suffix(',')).unwrap_or(fl);
                             match fb.split_once(':') {
                                 Some((n, ty)) => {
                                     let n = n.trim();
