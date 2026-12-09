@@ -40,6 +40,20 @@ real conflict still needs you. It does not run the tests.
 `./scripts/check-conflict-markers.sh` fails if a tracked file still carries a
 merge conflict marker. It runs in CI and inside `sync-main.sh`.
 
+## Changelog entries
+
+A user-facing change carries a bullet under `## Unreleased` in the root
+`CHANGELOG.md`, in the same pull request.
+
+Append the bullet at the **bottom** of its section, just above the heading of the
+previous release, never at the top. A bullet inserted at the top makes every
+concurrent pull request conflict in the same place: four rebases in one night
+came from exactly that, and the bottom of the section is a place two branches
+rarely touch at once.
+
+Write it for someone deciding whether to care: what changed, what they have to do
+about it, and "What to do: nothing" when that is the answer.
+
 ## Merging a pull request
 
 The ruleset on `main` requires two checks, `macos-gate` and `test`, and it does
