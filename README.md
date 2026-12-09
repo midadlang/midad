@@ -213,6 +213,7 @@ suffixes run.
 | ` ```state ` | Program state, optionally persisted to a file |
 | ` ```route:METHOD /path ` | An HTTP route; `:name` captures a segment, a trailing `*` matches the rest |
 | ` ```command:name ` | A CLI subcommand |
+| ` ```test:name ` | A test, run by `midad test` |
 | ` ```native:name ` | A foreign function bound to a shared library, behind the `ffi` permission |
 | ` ```ai:intent ` | An intent block. Today a call answers its declared `fallback:` and no model is called: there is no provider in this build |
 

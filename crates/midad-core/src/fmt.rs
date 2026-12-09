@@ -4,7 +4,7 @@
 
 use crate::parse::bracket_delta;
 
-const CODE_KINDS: [&str; 5] = ["exec", "fn", "route:", "command:", "before"];
+const CODE_KINDS: [&str; 6] = ["exec", "fn", "route:", "command:", "before", "test:"];
 
 fn is_code_info(info: &str) -> bool {
     CODE_KINDS.iter().any(|k| if k.ends_with(':') { info.starts_with(k) } else { info == *k })
