@@ -1197,6 +1197,15 @@ struct Helpers {
     replace: FuncId,
     substr: FuncId,
     chars: FuncId,
+    abs_i64: FuncId,
+    abs_f64: FuncId,
+    min_i64: FuncId,
+    max_i64: FuncId,
+    min_f64: FuncId,
+    max_f64: FuncId,
+    round_i64: FuncId,
+    floor_i64: FuncId,
+    ceil_i64: FuncId,
     sha256_hex: FuncId,
     hmac_sha256_hex: FuncId,
     str_list_decref: FuncId,
@@ -1828,6 +1837,15 @@ pub fn compile(program: &Program<'_>) -> Result<Jit, NativeError> {
     jb.symbol("midad_rt_replace", midad_rt::midad_rt_replace as *const u8);
     jb.symbol("midad_rt_substr", midad_rt::midad_rt_substr as *const u8);
     jb.symbol("midad_rt_chars", midad_rt::midad_rt_chars as *const u8);
+    jb.symbol("midad_rt_abs_i64", midad_rt::midad_rt_abs_i64 as *const u8);
+    jb.symbol("midad_rt_abs_f64", midad_rt::midad_rt_abs_f64 as *const u8);
+    jb.symbol("midad_rt_min_i64", midad_rt::midad_rt_min_i64 as *const u8);
+    jb.symbol("midad_rt_max_i64", midad_rt::midad_rt_max_i64 as *const u8);
+    jb.symbol("midad_rt_min_f64", midad_rt::midad_rt_min_f64 as *const u8);
+    jb.symbol("midad_rt_max_f64", midad_rt::midad_rt_max_f64 as *const u8);
+    jb.symbol("midad_rt_round_i64", midad_rt::midad_rt_round_i64 as *const u8);
+    jb.symbol("midad_rt_floor_i64", midad_rt::midad_rt_floor_i64 as *const u8);
+    jb.symbol("midad_rt_ceil_i64", midad_rt::midad_rt_ceil_i64 as *const u8);
     jb.symbol("midad_rt_sha256_hex", midad_rt::midad_rt_sha256_hex as *const u8);
     jb.symbol("midad_rt_hmac_sha256_hex", midad_rt::midad_rt_hmac_sha256_hex as *const u8);
     jb.symbol("midad_rt_str_list_decref", midad_rt::midad_rt_str_list_decref as *const u8);
@@ -2256,6 +2274,42 @@ fn compile_into<M: Module>(
         let chars = module
             .declare_function("midad_rt_chars", Linkage::Import, &one)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
+        // The number helpers: i64 in and out, f64 in and out, and f64 in with a
+        // whole i64 out for the three rounding calls.
+        let mut f64_f64 = Signature::new(CallConv::SystemV);
+        f64_f64.params.push(AbiParam::new(types::F64));
+        f64_f64.returns.push(AbiParam::new(types::F64));
+        let mut f64_two = Signature::new(CallConv::SystemV);
+        f64_two.params.push(AbiParam::new(types::F64));
+        f64_two.params.push(AbiParam::new(types::F64));
+        f64_two.returns.push(AbiParam::new(types::F64));
+        let abs_i64 = module
+            .declare_function("midad_rt_abs_i64", Linkage::Import, &one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let abs_f64 = module
+            .declare_function("midad_rt_abs_f64", Linkage::Import, &f64_f64)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let min_i64 = module
+            .declare_function("midad_rt_min_i64", Linkage::Import, &two)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let max_i64 = module
+            .declare_function("midad_rt_max_i64", Linkage::Import, &two)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let min_f64 = module
+            .declare_function("midad_rt_min_f64", Linkage::Import, &f64_two)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let max_f64 = module
+            .declare_function("midad_rt_max_f64", Linkage::Import, &f64_two)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let round_i64 = module
+            .declare_function("midad_rt_round_i64", Linkage::Import, &f64_one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let floor_i64 = module
+            .declare_function("midad_rt_floor_i64", Linkage::Import, &f64_one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let ceil_i64 = module
+            .declare_function("midad_rt_ceil_i64", Linkage::Import, &f64_one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
         let str_list_decref = module
             .declare_function("midad_rt_str_list_decref", Linkage::Import, &void_one)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
@@ -2406,7 +2460,7 @@ fn compile_into<M: Module>(
         let res_decref = module
             .declare_function("midad_rt_res_decref", Linkage::Import, &void_one)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
-        Helpers { concat, strlen, streq, str_cmp, int_to_str, float_to_str, buf_new, buf_put, buf_put_escaped, buf_done, bool_to_str, json_float, json_string, json_list_int, json_list_float, json_list_str, json_map_s, json_map_str, json_opt_str, json_opt_int, json_opt_float, json_opt_bool, json_res_str, json_res_int, json_res_float, json_res_bool, incref, decref, empty, read_file, write_file, http_get, http_post, json_get, div_zero, depth_enter, depth_leave, overflow, opt_none, opt_is_some, opt_unwrap_or, box_i64, box_value, opt_unwrap_or_i64, list_new, list_push, list_set, list_len, list_at, split, join, starts_with, ends_with, lines, contains, trim, upper, lower, replace, substr, chars, sha256_hex, hmac_sha256_hex, str_list_decref, map_keys, map_new, map_put, map_del, map_get, map_get_opt, map_has, map_len, map_decref, map_decref_str, res_ok_i64, res_ok_str, res_err, res_err_scalar, res_err_list, res_err_map, res_err_opt, res_is_err, res_payload, res_unwrap_or_i64, res_unwrap_or_str, res_decref, print_i64, print_f64, print_bool, print_str, print_list, print_f64_list, print_map, parse_int, float_to_int, float_fixed }
+        Helpers { concat, strlen, streq, str_cmp, int_to_str, float_to_str, buf_new, buf_put, buf_put_escaped, buf_done, bool_to_str, json_float, json_string, json_list_int, json_list_float, json_list_str, json_map_s, json_map_str, json_opt_str, json_opt_int, json_opt_float, json_opt_bool, json_res_str, json_res_int, json_res_float, json_res_bool, incref, decref, empty, read_file, write_file, http_get, http_post, json_get, div_zero, depth_enter, depth_leave, overflow, opt_none, opt_is_some, opt_unwrap_or, box_i64, box_value, opt_unwrap_or_i64, list_new, list_push, list_set, list_len, list_at, split, join, starts_with, ends_with, lines, contains, trim, upper, lower, replace, substr, chars, abs_i64, abs_f64, min_i64, max_i64, min_f64, max_f64, round_i64, floor_i64, ceil_i64, sha256_hex, hmac_sha256_hex, str_list_decref, map_keys, map_new, map_put, map_del, map_get, map_get_opt, map_has, map_len, map_decref, map_decref_str, res_ok_i64, res_ok_str, res_err, res_err_scalar, res_err_list, res_err_map, res_err_opt, res_is_err, res_payload, res_unwrap_or_i64, res_unwrap_or_str, res_decref, print_i64, print_f64, print_bool, print_str, print_list, print_f64_list, print_map, parse_int, float_to_int, float_fixed }
     };
 
     let (rets, mut param_map, err_map, param_err_map) = resolve_all(program);
@@ -4892,6 +4946,78 @@ fn build_expr<'s, M: Module>(
             match cx.builder.inst_results(call).first() {
                 Some(r) => V { val: *r, ty: Ty::Str, owned: true },
                 None => return Err(NativeError::Backend("join produced no value".into())),
+            }
+        }
+        // abs, min, max: the type they were given is the type they answer, and
+        // a mix of int and float is refused here rather than widened, because
+        // the interpreter refuses it too (the language has no implicit numeric
+        // conversion).
+        ExprKind::Call("abs", args) if args.len() == 1 => {
+            let v = build_expr(cx, &args[0], funcs, helpers, module)?;
+            let (id, ty) = match v.ty {
+                Ty::Int => (helpers.abs_i64, Ty::Int),
+                Ty::Float => (helpers.abs_f64, Ty::Float),
+                _ => {
+                    return Err(NativeError::Unsupported(
+                        "native abs() needs a number".into(),
+                    ))
+                }
+            };
+            let callee = module.declare_func_in_func(id, cx.builder.func);
+            let call = cx.builder.ins().call(callee, &[v.val]);
+            drop_temp(cx, v, helpers, module);
+            match cx.builder.inst_results(call).first().copied() {
+                Some(r) => V::plain(r, ty),
+                None => return Err(NativeError::Backend("abs produced no value".into())),
+            }
+        }
+        ExprKind::Call(name @ ("min" | "max"), args) if args.len() == 2 => {
+            let a = build_expr(cx, &args[0], funcs, helpers, module)?;
+            let b = build_expr(cx, &args[1], funcs, helpers, module)?;
+            let want_min = *name == "min";
+            let (id, ty) = match (a.ty, b.ty) {
+                (Ty::Int, Ty::Int) => (if want_min { helpers.min_i64 } else { helpers.max_i64 }, Ty::Int),
+                (Ty::Float, Ty::Float) => (if want_min { helpers.min_f64 } else { helpers.max_f64 }, Ty::Float),
+                _ => {
+                    return Err(NativeError::Unsupported(
+                        "native min()/max() needs two ints or two floats: convert one side with int() or float()".into(),
+                    ))
+                }
+            };
+            let callee = module.declare_func_in_func(id, cx.builder.func);
+            let call = cx.builder.ins().call(callee, &[a.val, b.val]);
+            drop_temp(cx, a, helpers, module);
+            drop_temp(cx, b, helpers, module);
+            match cx.builder.inst_results(call).first().copied() {
+                Some(r) => V::plain(r, ty),
+                None => return Err(NativeError::Backend("min/max produced no value".into())),
+            }
+        }
+        // round, floor, ceil: a whole number out, from the same Rust methods the
+        // interpreter calls, and an int argument answers itself.
+        ExprKind::Call(name @ ("round" | "floor" | "ceil"), args) if args.len() == 1 => {
+            let v = build_expr(cx, &args[0], funcs, helpers, module)?;
+            match v.ty {
+                Ty::Int => V { val: v.val, ty: Ty::Int, owned: false },
+                Ty::Float => {
+                    let id = match *name {
+                        "round" => helpers.round_i64,
+                        "floor" => helpers.floor_i64,
+                        _ => helpers.ceil_i64,
+                    };
+                    let callee = module.declare_func_in_func(id, cx.builder.func);
+                    let call = cx.builder.ins().call(callee, &[v.val]);
+                    drop_temp(cx, v, helpers, module);
+                    match cx.builder.inst_results(call).first().copied() {
+                        Some(r) => V::plain(r, Ty::Int),
+                        None => return Err(NativeError::Backend("round/floor/ceil produced no value".into())),
+                    }
+                }
+                _ => {
+                    return Err(NativeError::Unsupported(
+                        "native round()/floor()/ceil() needs a number".into(),
+                    ))
+                }
             }
         }
         // starts_with(a, b): byte prefix test, the interpreter's str::starts_with.

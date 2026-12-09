@@ -1860,6 +1860,69 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                     _ => bad("cannot convert to int"),
                 }
             }
+            // The number helpers. `abs` keeps the type it was given; `min`
+            // and `max` answer the smaller or larger of two of the same type;
+            // the three rounding calls answer a whole number as an int. An int
+            // and a float in one call are refused rather than widened: the
+            // language has no implicit numeric conversion, and `min(1, 2.0)`
+            // quietly answering a float would be one.
+            "abs" => {
+                need(1)?;
+                match &a[0] {
+                    Value::Int(i) => match i.checked_abs() {
+                        Some(v) => Ok(Value::Int(v)),
+                        None => rt(span, "integer overflow"),
+                    },
+                    Value::Float(f) => Ok(Value::Float(if *f < 0.0 { -*f } else { *f })),
+                    other => bad(&format!("expected (number), got {}", other.type_name())),
+                }
+            }
+            // `<` and `>` rather than `f64::min`, which answers the other
+            // operand when one is NaN: the C runtime compares, so this compares
+            // the same way and a NaN loses on every path.
+            "min" | "max" => {
+                need(2)?;
+                let want = name == "min";
+                match (&a[0], &a[1]) {
+                    (Value::Int(x), Value::Int(y)) => {
+                        Ok(Value::Int(if (want && x < y) || (!want && x > y) { *x } else { *y }))
+                    }
+                    (Value::Float(x), Value::Float(y)) => {
+                        Ok(Value::Float(if (want && x < y) || (!want && x > y) { *x } else { *y }))
+                    }
+                    (Value::Int(_), Value::Float(_)) | (Value::Float(_), Value::Int(_)) => rt(
+                        span,
+                        format!("`{name}` needs two ints or two floats: convert one side with int() or float()"),
+                    ),
+                    (x, y) => bad(&format!(
+                        "expected (number, number), got ({}, {})",
+                        x.type_name(),
+                        y.type_name()
+                    )),
+                }
+            }
+            // A whole number, refused rather than wrapped when it cannot be one:
+            // the same range check `int()` makes, on the rounded value.
+            "round" | "floor" | "ceil" => {
+                need(1)?;
+                let x = match &a[0] {
+                    Value::Int(i) => return Ok(Value::Int(*i)),
+                    Value::Float(f) => *f,
+                    other => return bad(&format!("expected (number), got {}", other.type_name())),
+                };
+                let t = match name {
+                    "round" => x.round(),
+                    "floor" => x.floor(),
+                    _ => x.ceil(),
+                };
+                if !t.is_finite() {
+                    return bad("cannot convert to int");
+                }
+                if t >= 9_223_372_036_854_775_808.0 || t < -9_223_372_036_854_775_808.0 {
+                    return bad("out of range");
+                }
+                Ok(Value::Int(t as i64))
+            }
             "float" => {
                 need(1)?;
                 match &a[0] {

@@ -15,11 +15,11 @@ if these rows disagree with it.
 
 | measured | count |
 | --- | ---: |
-| builtins in the table | 77 |
-| C builds | 59 |
+| builtins in the table | 83 |
+| C builds | 65 |
 | C refuses by name | 14 |
 | C refuses, Cranelift builds (the documented fallback) | 4 |
-| Cranelift builds | 43 |
+| Cranelift builds | 49 |
 | Cranelift refuses by name | 34 |
 | cells that are a probe error rather than an answer | 0 |
 
@@ -45,10 +45,14 @@ call site. `none` means no grant is needed in any backend.
 
 | builtin | interpreter | Cranelift | C | check |
 | --- | --- | --- | --- | --- |
+| `ends_with` | ok | yes | yes | none |
 | `Err` | ok | yes | yes | none |
+| `lines` | ok | yes | yes | none |
 | `Ok` | ok | yes | yes | none |
 | `Some` | ok | yes | yes | none |
+| `abs` | ok | yes | yes | none |
 | `at` | ok | yes | yes | none |
+| `ceil` | ok | yes | yes | none |
 | `chars` | ok | yes | yes | none |
 | `contains` | ok | yes | yes | none |
 | `crypto.hmac_sha256` | ok | yes | yes | none |
@@ -62,13 +66,13 @@ call site. `none` means no grant is needed in any backend.
 | `db.query` | ok | no, refused | yes | none |
 | `db.rollback` | ok | no, refused | yes | none |
 | `del` | ok | yes | yes | C copies on every call, so `m = del(m, ...)` stays quadratic there (see [SPEC.md](SPEC.md)) |
-| `ends_with` | ok | yes | yes | none |
 | `env.get` | ok | no, refused | no, refused | `env` |
 | `eval_source` | ok | no, refused | no, refused | `eval` |
 | `float` | ok | no, refused | yes | none |
 | `float.fixed` | ok | yes | yes | none |
 | `float.parse` | ok | no, refused | yes | none |
 | `float_or` | ok | no, refused | yes | none |
+| `floor` | ok | yes | yes | none |
 | `fs.read` | ok | no, refused | no, refused | `fs_read`, run-time path check |
 | `fs.write` | ok | no, refused | no, refused | `fs_write`, run-time path check |
 | `get` | ok | yes | yes | none |
@@ -93,9 +97,10 @@ call site. `none` means no grant is needed in any backend.
 | `json.stringify` | ok | yes | yes | none |
 | `json_get` | ok | yes | yes | none |
 | `keys` | ok | yes | yes | none |
-| `lines` | ok | yes | yes | none |
 | `len` | ok | yes | yes | none |
 | `lower` | ok | yes | no in C, Cranelift yes | none |
+| `max` | ok | yes | yes | none |
+| `min` | ok | yes | yes | none |
 | `print` | ok | yes | yes | none |
 | `push` | ok | yes | yes | none |
 | `put` | ok | yes | yes | C copies on every call, so `m = put(m, ...)` stays quadratic there (see [SPEC.md](SPEC.md)) |
@@ -105,6 +110,7 @@ call site. `none` means no grant is needed in any backend.
 | `replace` | ok | yes | yes | none |
 | `respond` | ok | no, refused | yes | none |
 | `respond_html` | ok | no, refused | yes | none |
+| `round` | ok | yes | yes | none |
 | `set_at` | ok | yes | yes | none |
 | `sort` | ok | no, refused | no, refused | none |
 | `split` | ok | yes | yes | none |

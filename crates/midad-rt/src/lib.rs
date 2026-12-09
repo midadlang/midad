@@ -1753,6 +1753,90 @@ pub extern "C" fn midad_rt_lines(s: i64) -> i64 {
     list_from_owned(parts)
 }
 
+/// `abs`, `min` and `max` keep the type they were given. `abs` of the one value
+/// with no positive counterpart stops the program, the way `-` refuses
+/// overflow. `min` and `max` compare with `<` and `>`, so a NaN loses the
+/// comparison here exactly as it does in the interpreter.
+#[no_mangle]
+pub extern "C" fn midad_rt_abs_i64(v: i64) -> i64 {
+    match v.checked_abs() {
+        Some(a) => a,
+        None => runtime_fail("integer overflow"),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_abs_f64(v: f64) -> f64 {
+    if v < 0.0 {
+        -v
+    } else {
+        v
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_min_i64(a: i64, b: i64) -> i64 {
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_max_i64(a: i64, b: i64) -> i64 {
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_min_f64(a: f64, b: f64) -> f64 {
+    if a < b {
+        a
+    } else {
+        b
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_max_f64(a: f64, b: f64) -> f64 {
+    if a > b {
+        a
+    } else {
+        b
+    }
+}
+
+/// A rounded value as a whole number, refused rather than wrapped when it
+/// cannot be one: the same check and the same words `int` uses.
+fn whole(t: f64, name: &str) -> i64 {
+    if !t.is_finite() {
+        runtime_fail(&format!("{name}: cannot convert to int"));
+    }
+    if !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&t) {
+        runtime_fail(&format!("{name}: out of range"));
+    }
+    t as i64
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_round_i64(v: f64) -> i64 {
+    whole(v.round(), "`round`")
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_floor_i64(v: f64) -> i64 {
+    whole(v.floor(), "`floor`")
+}
+
+#[no_mangle]
+pub extern "C" fn midad_rt_ceil_i64(v: f64) -> i64 {
+    whole(v.ceil(), "`ceil`")
+}
+
 /// Print an integer and a newline.
 #[no_mangle]
 pub extern "C" fn midad_rt_print_i64(v: i64) {
