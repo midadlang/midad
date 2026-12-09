@@ -2212,6 +2212,29 @@ static MxStr *mx_join(MxList *l, MxStr *sep) {
   return out;
 }
 
+/* `ends_with(s, p)`: a byte suffix test, the other half of `starts_with`. */
+static long mx_ends_with(MxStr *s, MxStr *p) {
+  if (p->len > s->len) return 0;
+  return memcmp(s->p + s->len - p->len, p->p, (size_t)p->len) == 0;
+}
+
+/* `lines(s)`: one element per line, the `\r` of a CRLF file taken off, and no
+   empty last line for text that ends in a newline. An empty string has no
+   lines. The interpreter asks `str::lines`, which does exactly this. */
+static MxList *mx_lines(MxStr *s) {
+  MxList *l = mx_list_new();
+  long start = 0;
+  while (start < s->len) {
+    long end = start;
+    while (end < s->len && s->p[end] != '\n') end++;
+    long stop = end;
+    if (stop > start && s->p[stop - 1] == '\r') stop--;
+    mx_push(l, mx_str(mx_str_new(s->p + start, stop - start)));
+    start = end + 1;
+  }
+  return l;
+}
+
 /* Unicode White_Space: the set Rust's str::trim strips, which is what the
    interpreter trims. */
 static int mx_space_cp(unsigned long c) {

@@ -15,11 +15,11 @@ if these rows disagree with it.
 
 | measured | count |
 | --- | ---: |
-| builtins in the table | 81 |
-| C builds | 63 |
+| builtins in the table | 83 |
+| C builds | 65 |
 | C refuses by name | 14 |
 | C refuses, Cranelift builds (the documented fallback) | 4 |
-| Cranelift builds | 47 |
+| Cranelift builds | 49 |
 | Cranelift refuses by name | 34 |
 | cells that are a probe error rather than an answer | 0 |
 
@@ -45,7 +45,9 @@ call site. `none` means no grant is needed in any backend.
 
 | builtin | interpreter | Cranelift | C | check |
 | --- | --- | --- | --- | --- |
+| `ends_with` | ok | yes | yes | none |
 | `Err` | ok | yes | yes | none |
+| `lines` | ok | yes | yes | none |
 | `Ok` | ok | yes | yes | none |
 | `Some` | ok | yes | yes | none |
 | `abs` | ok | yes | yes | none |

@@ -2264,6 +2264,23 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 [Value::Str(s), Value::Str(p)] => Ok(Value::Bool(s.starts_with(p.as_str()))),
                 _ => bad("expected (string, string)"),
             },
+            "ends_with" => match a.as_slice() {
+                [Value::Str(s), Value::Str(p)] => Ok(Value::Bool(s.ends_with(p.as_str()))),
+                _ => bad("expected (string, string)"),
+            },
+            // One line per element. `str::lines` takes the `\r` off a CRLF file
+            // and does not answer an empty last line for text that ends in a
+            // newline, which is what a program reading a config file wants; the
+            // C backend and midad-rt split the same way by hand.
+            "lines" => {
+                need(1)?;
+                match &a[0] {
+                    Value::Str(s) => Ok(Value::List(Arc::new(
+                        s.lines().map(|l| Value::Str(l.to_string())).collect(),
+                    ))),
+                    _ => bad("expected (string)"),
+                }
+            }
             // SHA-256 and HMAC-SHA-256 answer lowercase hex: 64 characters,
             // the same bytes on every backend. The key is a string like the
             // message.

@@ -24,17 +24,6 @@ with a JSON body, which is what the field report did for three endpoints. A
 program that must do it in midad can encode by hand over `chars(s)` and a table,
 which is a page of code nobody wants twice.
 
-## `ends_with(s: string, suffix: string): boolean`
-
-**What it would do.** Whether a string ends with a suffix. `starts_with` exists;
-this is its other half.
-
-**Why a program needs it.** Routing on a file extension, checking a path before
-writing it, and trimming a known suffix are all `ends_with`.
-
-**Today.** `substr(s, len(s) - len(suffix)) == suffix` with a length guard, which
-is three lines and easy to get wrong when `suffix` is longer than `s`.
-
 ## `sort` is not missing; a sorted copy is
 
 Worth recording because it was reported as missing: `sort(xs)` exists and sorts
@@ -52,6 +41,9 @@ matter.
 of two numbers of one type, and the three rounding calls answer a whole number
 as an int. An int with a float in one call is refused on every path rather than
 widened, because the language has no implicit numeric conversion.
+
+`ends_with` and `lines` (Dec 9): the other half of `starts_with`, and the other
+half of `split` with the `\r` of a CRLF file already off.
 
 ## Not on this list
 

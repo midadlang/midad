@@ -128,7 +128,7 @@ pub struct Program<'a> {
 const BUILTINS: &[&str] = &[
     "print", "str", "len", "int", "float", "type_of",
     "split", "join", "upper", "lower", "replace", "trim", "chars",
-    "contains", "starts_with",
+    "contains", "starts_with", "ends_with", "lines",
     "at", "get", "keys", "has",
     "json.stringify", "json.parse",
     "abs", "min", "max", "round", "floor", "ceil", "idiv", "respond",
