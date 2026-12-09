@@ -313,14 +313,24 @@ instead of only where its data happens to be in scope. What they do not have:
   bench harness passes because there the run time is the measurement. A program
   that serves is exempt - routes or a granted `listen` address mean it is meant
   to keep running - and an HTTP request keeps its own smaller budget: 50M steps
-  and 2 seconds. `MIDAD_RUN_BUDGET_MS` sets the deadline in milliseconds.
+  and 2 seconds, which a program that needs longer raises for the whole process
+  (see the next bullet). `MIDAD_RUN_BUDGET_MS` sets the deadline in milliseconds.
 - **A native program has no step budget and no deadline.** `midad build
   --native-all` produces a program that runs until it returns or the operating
   system stops it.
+- **A program that needs longer than two seconds per request says so at
+  startup.** `--request-budget <ms>`, or `request_budget_ms` under `[serve]` in
+  `midad.toml` (the flag wins when both are there), raises the wall clock and the
+  step allowance with it at 25,000 steps per millisecond: the default pair is
+  2000 ms and 50,000,000 steps, so 10,000 ms is 250,000,000 steps. It is one
+  value for the process, not a value per route. Raising the clock without the
+  steps would leave a handler stopped at fifty million steps holding the ten
+  seconds it asked for, so the two move together. The default is deliberate: a
+  route that runs for two seconds is usually a route that should have been a
+  background job, and nothing about it changes for a program that does not ask.
 - **A compiled route handler served by `midad run` gets the request budget the
-  interpreter gets**: the same 50M steps and the same 2 second deadline, from the
-  same two numbers in the server (`REQUEST_FUEL` and `REQUEST_BUDGET_MS`), not
-  the 120 second run budget. It spends one step per loop iteration and checks the
+  interpreter gets**: the same steps and the same deadline, from the same
+  `RequestBudget` the server was started with, not the 120 second run budget. It spends one step per loop iteration and checks the
   numbers every 1024 iterations, so a loop that never ends answers `500` with
   `step budget exhausted (possible infinite loop)` and the server goes on serving
   the next request. Two things that budget does not cover:
