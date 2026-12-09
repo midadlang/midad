@@ -106,6 +106,10 @@ def app_route_of(src):
     """
     if src == LAUNCH:
         return "/launch/"
+    if src.startswith("changelog/"):
+        if src == "changelog/index.md":
+            return "/changelog/"
+        return "/changelog/" + src[len("changelog/"):-3] + "/"
     if src.startswith("blog/"):
         if src == "blog/index.md":
             return "/blog/"
@@ -331,6 +335,7 @@ NAV = [
         ("getting-started/install.md", "Install"),
         ("getting-started/first-program.md", "Your first program"),
         ("playground.md", "Playground"),
+        ("demo.md", "Watch it run"),
         ("getting-started/project.md", "A project"),
         ("tutorial/index.md", "Build a real program"),
         ("getting-started/deployment.md", "Deploying a site"),
@@ -424,7 +429,7 @@ GENERATED = {
     "reference/types.md", "reference/builtins.md", "reference/operators.md",
     "reference/layout.md", "reference/diagnostics.md", "cli/index.md",
     "limits.md", "readiness.md", "security.md", "releases/index.md",
-    "blog/index.md",
+    "blog/index.md", "changelog/index.md",
 } | set(RELEASE_SOURCES)
 
 # Pages that are a repository file rendered as it is. They are generated in the
@@ -645,8 +650,11 @@ class Builder:
 
     def all_sources(self):
         """Every page the site has, in the order it is written."""
-        sources = list(self.flat_nav()) + [(LAUNCH, "Launch"), ("blog/index.md", "Articles")]
-        return sources + [(post["src"], post["title"]) for post in blog_posts()]
+        sources = list(self.flat_nav()) + [(LAUNCH, "Launch"), ("blog/index.md", "Articles"),
+                                           ("changelog/index.md", "Changelog")]
+        return (sources
+                + [(post["src"], post["title"]) for post in blog_posts()]
+                + [(entry["src"], entry["title"]) for entry in changelog_entries()])
 
     def load_content(self):
         posts = blog_by_src()
@@ -1033,6 +1041,7 @@ class Builder:
             ROOT / "docs" / "READINESS-SCORE.md", "docs/READINESS-SCORE.md")
         self.generated["releases/index.md"] = page_releases(CHANGELOG_RELEASES)
         self.generated["blog/index.md"] = page_blog_index(blog_posts())
+        self.generated["changelog/index.md"] = page_changelog_index(changelog_entries())
         for release in CHANGELOG_RELEASES:
             self.generated[f"releases/{release_slug(release['version'])}.md"] = page_release(release)
         for row in codes["codes"]:
@@ -1149,8 +1158,8 @@ class Builder:
                 "jsonld": app_jsonld(page.ld),
                 # the head the app writes: a section index is a website, a page of
                 # content is an article, and an article carries its own dates
-                "ogType": "website" if page.src in ("index.md", LAUNCH, "blog/index.md") else "article",
-                "fullTitle": (f"{page.title} - midad" if is_blog(page.src)
+                "ogType": "website" if page.src in ("index.md", LAUNCH, "blog/index.md", "changelog/index.md") else "article",
+                "fullTitle": (f"{page.title} - midad" if (is_blog(page.src) or is_changelog(page.src))
                               else f"{page.title} - midad docs"),
                 "published": page.date or None,
                 "modified": (page.updated or page.date) or None,
@@ -1264,6 +1273,8 @@ class Builder:
         if len(page.description) > 200:
             page.description = make_description(page.description)
         page.lastmod = SITE_DATE
+        if is_changelog(page.src) and page.date:
+            page.lastmod = page.date
         if is_blog(page.src):
             # an article's lastmod is the day it changed, not the day the language
             # last shipped: a sitemap that says every page moved on release day is
@@ -1357,6 +1368,12 @@ class Builder:
     def breadcrumbs(self, src):
         if src == LAUNCH:
             return [("midad", SITE_URL + "/"), ("Launch", None)]
+        if is_changelog(src):
+            trail = [("midad", SITE_URL + "/"), ("Changelog", SITE_URL + "/changelog/")]
+            if src == "changelog/index.md":
+                return trail
+            page = self.pages.get(src)
+            return trail + [(page.title if page else src, None)]
         if is_blog(src):
             trail = [("midad", SITE_URL + "/"), ("Articles", SITE_URL + "/blog/")]
             if src == "blog/index.md":
@@ -1398,6 +1415,8 @@ class Builder:
     def section_of(self, src):
         if src == LAUNCH:
             return "Launch"
+        if is_changelog(src):
+            return "Changelog"
         if is_blog(src):
             return "Blog"
         for section, items in NAV:
@@ -1409,6 +1428,8 @@ class Builder:
     def generated_title(self, src):
         if src == "blog/index.md":
             return "Articles"
+        if src == "changelog/index.md":
+            return "Changelog"
         if src == "releases/index.md":
             return "Releases"
         if src.startswith("releases/"):
@@ -1428,6 +1449,9 @@ class Builder:
         }[src]
 
     def generated_description(self, src):
+        if src == "changelog/index.md":
+            return ("What changed in midad, newest first: one entry per change a reader can "
+                    "act on, saying what changed, why it matters and what to do about it.")
         if src == "blog/index.md":
             return ("Writing about how midad is built: one article per decision that was hard, "
                     "each with the code it was made in and what it does not prove.")
@@ -1479,10 +1503,12 @@ class Builder:
         # is one string, computed once: an article is its own title, because a
         # reader who sees "- midad docs" on a dev.to copy has been told the wrong
         # site, and the docs are "- midad docs" because that is what they are.
-        full_title = f"{page.title} - midad" if is_blog(src) else f"{page.title} - midad docs"
-        og_type = "website" if src in ("index.md", LAUNCH, "blog/index.md") else "article"
+        full_title = (f"{page.title} - midad"
+                      if (is_blog(src) or is_changelog(src))
+                      else f"{page.title} - midad docs")
+        og_type = "website" if src in ("index.md", LAUNCH, "blog/index.md", "changelog/index.md") else "article"
         article_meta = ""
-        if is_blog(src) and page.date:
+        if (is_blog(src) or is_changelog(src)) and page.date:
             article_meta = (f'\n    <meta property="article:published_time" content="{page.date}">'
                             f'\n    <meta property="article:modified_time" content="{page.updated or page.date}">')
             if page.tags:
@@ -1538,6 +1564,7 @@ class Builder:
            aria-autocomplete="list" aria-label="Search the docs">
     <nav class="top-links" aria-label="Project">
       <a href="{SITE_URL}/">Home</a>
+      <a href="{SITE_URL}/changelog/">Changelog</a>
       <a href="{SITE_URL}/blog/">Articles</a>
       <a href="{REPO}">GitHub</a>
       <a href="{RELEASES}">Releases</a>
@@ -2568,9 +2595,88 @@ def blog_by_src():
     return {post["src"]: post for post in blog_posts()}
 
 
+# ---------------------------------------------------------------------------
+# changelog: the /changelog section
+# ---------------------------------------------------------------------------
+
+CHANGELOG_DIR = CONTENT / "changelog"
+_CHANGELOG_ENTRIES = None
+
+
+def is_changelog(src):
+    return src.startswith("changelog/")
+
+
+def changelog_entries():
+    """Every entry in website/content/changelog/, newest first.
+
+    One file is the whole entry: the file name is the slug, and the frontmatter
+    carries the title, the date, the one-line description and the pull request
+    that made the change. The list page, the entry's own page, its sitemap
+    entry, its llms.txt line and its search row are all read out of that file,
+    so an entry is never described in two places.
+
+    A file missing any of those fields stops the build and names the file. An
+    entry that is quietly skipped is a change the site claims did not happen.
+    """
+    global _CHANGELOG_ENTRIES
+    if _CHANGELOG_ENTRIES is not None:
+        return _CHANGELOG_ENTRIES
+    if not CHANGELOG_DIR.exists():
+        sys.exit(f"missing changelog directory: {CHANGELOG_DIR}")
+    entries = []
+    for path in sorted(CHANGELOG_DIR.glob("*.md")):
+        fm, _body = split_frontmatter(path.read_text())
+        for field in ("title", "description", "date", "pr"):
+            if not fm.get(field, "").strip():
+                sys.exit(f"{path}: a changelog entry needs {field}: in its frontmatter")
+        date = fm["date"].strip()
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+            sys.exit(f"{path}: date: must be YYYY-MM-DD, got {date!r}")
+        pr = fm["pr"].strip().lstrip("#")
+        if not re.fullmatch(r"\d+", pr):
+            sys.exit(f"{path}: pr: must be a pull request number like 115, got {pr!r}")
+        entries.append({
+            "src": f"changelog/{path.stem}.md",
+            "slug": path.stem,
+            "title": fm["title"].strip(),
+            "description": fm["description"].strip(),
+            "date": date,
+            "pr": pr,
+        })
+    entries.sort(key=lambda entry: (entry["date"], entry["slug"]), reverse=True)
+    _CHANGELOG_ENTRIES = entries
+    return entries
+
+
+def changelog_by_src():
+    return {entry["src"]: entry for entry in changelog_entries()}
+
+
+def page_changelog_index(entries):
+    """The /changelog/ index: every entry, newest first, one line each."""
+    items = []
+    for entry in entries:
+        items.append(f"""<section class="post">
+<h2><a href="{entry['slug']}.html">{esc(entry['title'])}</a></h2>
+<p class="post-meta"><time datetime="{entry['date']}">{entry['date']}</time></p>
+<p>{esc(entry['description'])}</p>
+<p><a href="{entry['slug']}.html">What changed</a></p>
+</section>""")
+    return f"""<p>What changed in midad, newest first. One entry per change a reader
+can act on: what changed, why it matters, and what to do about it now. CI, documentation and
+site-only changes are not listed; they live in the repository.</p>
+<p>For the version-by-version record, with the breaking changes and what they cost, there is
+<a href="../releases/index.html">one page per release</a>.</p>
+{chr(10).join(items)}
+"""
+
+
 def page_url(src):
     if src == LAUNCH:
         return SITE_URL + "/launch/"
+    if is_changelog(src):
+        return SITE_URL + app_route_of(src)
     if is_blog(src):
         return SITE_URL + app_route_of(src)
     if src == "index.md":
@@ -3441,6 +3547,10 @@ def check_site(builder, pages):
             # an article is served at /blog/slug/, not under /docs/
             slug = rel[len("blog/"):-len(".html")]
             url = SITE_URL + "/blog/" if slug == "index" else SITE_URL + f"/blog/{slug}/"
+        elif rel.startswith("changelog/"):
+            # a changelog entry is served at /changelog/slug/, not under /docs/
+            slug = rel[len("changelog/"):-len(".html")]
+            url = SITE_URL + "/changelog/" if slug == "index" else SITE_URL + f"/changelog/{slug}/"
         else:
             url = DOCS_URL + "/" if rel == "index.html" else f"{DOCS_URL}/{rel}"
         if url not in in_sitemap:
@@ -3520,12 +3630,13 @@ def url_to_file(root, out, url):
         return root / "launch" / "index.html"
     if url == SITE_URL + "/ar/":
         return root / "ar" / "index.html"
-    if url.startswith(SITE_URL + "/blog/"):
-        # an article is served at /blog/slug/; the static tree holds it at
-        # docs/blog/slug.html, which is the file the build wrote
+    if url.startswith(SITE_URL + "/blog/") or url.startswith(SITE_URL + "/changelog/"):
+        # an article and a changelog entry are served at /blog/slug/ and
+        # /changelog/slug/; the static tree holds them at docs/<section>/slug.html,
+        # which is the file the build wrote
         rest = url[len(SITE_URL) + 1:].strip("/")
-        if rest == "blog":
-            return out / "blog" / "index.html"
+        if rest in ("blog", "changelog"):
+            return out / rest / "index.html"
         return out / (rest + ".html")
     if url.startswith(DOCS_URL + "/"):
         rest = url[len(DOCS_URL) + 1:]

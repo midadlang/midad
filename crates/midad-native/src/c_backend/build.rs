@@ -187,7 +187,7 @@ fn emit_c(program: &Program<'_>, checks: bool, lib: bool) -> Result<String, Nati
     bad.sort();
     if let Some(name) = bad.first() {
         return Err(refuse(&format!(
-            "a variable named `{name}`: it is a C keyword, so the C backend cannot emit it (rename it)"
+            "a variable named `{name}`: it is a C keyword (rename it)"
         )));
     }
     let mut states: HashMap<&str, Cty> = HashMap::new();
@@ -244,6 +244,7 @@ fn emit_c(program: &Program<'_>, checks: bool, lib: bool) -> Result<String, Nati
         grow,
         states: &states,
         intents: &program.intents,
+        natives: &program.natives,
         html: &program.html,
         par_decls: String::new(),
         par_defs: String::new(),
@@ -340,7 +341,7 @@ fn emit_c(program: &Program<'_>, checks: bool, lib: bool) -> Result<String, Nati
         let t = states
             .get(st.name)
             .copied()
-            .ok_or_else(|| refuse(&format!("state `{}` has a type the C backend cannot emit", st.name)))?;
+            .ok_or_else(|| refuse(&format!("state `{}` has a type that cannot be emitted", st.name)))?;
         let _ = writeln!(em.out, "static {} st_{};", t.c(), st.name);
     }
     em.out.push('\n');
@@ -359,6 +360,19 @@ fn emit_c(program: &Program<'_>, checks: bool, lib: bool) -> Result<String, Nati
             "static {} {}({});",
             ret.unwrap_or(Cty::Int).c(),
             c_fn_name(f.name),
+            if ps.is_empty() { "void".to_string() } else { ps.join(", ") }
+        );
+    }
+    // `extern "C"` declarations: the build links these symbols in, so the C
+    // compiler needs their prototype and nothing else. The symbol emitted is
+    // the C name, which is what the linked object exports.
+    for n in &program.natives {
+        let ps: Vec<String> = n.params.iter().enumerate().map(|(i, t)| format!("{} a{i}", extern_cty(*t))).collect();
+        let _ = writeln!(
+            em.out,
+            "extern {} {}({});",
+            extern_cty(n.ret),
+            n.symbol,
             if ps.is_empty() { "void".to_string() } else { ps.join(", ") }
         );
     }
@@ -432,7 +446,7 @@ fn emit_c(program: &Program<'_>, checks: bool, lib: bool) -> Result<String, Nati
         let t = states
             .get(st.name)
             .copied()
-            .ok_or_else(|| refuse(&format!("state `{}` has a type the C backend cannot emit", st.name)))?;
+            .ok_or_else(|| refuse(&format!("state `{}` has a type that cannot be emitted", st.name)))?;
         let v = em.expr(&st.init)?;
         let _ = writeln!(em.out, "  st_{} = {};", st.name, t.retain(&v));
     }

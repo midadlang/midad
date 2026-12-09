@@ -100,6 +100,23 @@ fn state_lists_maps() {
     assert_eq!(out, Ok("[1,\"x\"]\n{\"a\":1,\"b\":[1,2]}\n2\n".to_string()));
 }
 
+/// A `for` loop is desugared into hidden names, and those names carried a
+/// counter that restarted in every block: two loops in two blocks of one file
+/// were both `__for_i1`, and the checker refused the second as a redeclaration
+/// (E0203). Two loops in a file is the most ordinary thing a program does, so
+/// the naming scheme is pinned in both shapes: across blocks, and inside one.
+#[test]
+fn two_for_loops_in_two_blocks_do_not_collide() {
+    let src = "```exec\nlet a = [1, 2];\nfor x in a {\n  print(str(x));\n}\n```\n```exec\nlet b = [3];\nfor y in b {\n  print(str(y));\n}\n```\n";
+    assert_eq!(run(src, ""), Ok("1\n2\n3\n".to_string()));
+}
+
+#[test]
+fn two_for_loops_in_one_block_do_not_collide() {
+    let src = "```exec\nlet a = [1, 2];\nfor x in a {\n  print(str(x));\n}\nlet b = [3];\nfor y in b {\n  print(str(y));\n}\n```\n";
+    assert_eq!(run(src, ""), Ok("1\n2\n3\n".to_string()));
+}
+
 #[test]
 fn runtime_errors_are_errors_not_panics() {
     assert!(run("```exec\nprint(str(1 / 0));\n```\n", "").is_err());
@@ -148,6 +165,17 @@ fn ffi_calls_libm() {
     let src = format!("```native:cos\nlib: {m}\nsymbol: cos\nsig: (float) -> float\n```\n```native:labs\nlib: {c}\nsymbol: labs\nsig: (int) -> int\n```\n```exec\nprint(str(cos(0.0)));\nprint(str(labs(-7)));\n```\n");
     let out = run(&src, &format!("permissions:\n  ffi: [\"{m}\", \"{c}\"]\n"));
     assert_eq!(out, Ok("1\n7\n".to_string()));
+}
+
+/// An `extern "C" fn` names a symbol the build links in, so the interpreter
+/// resolves it against the process image instead of opening a library. `labs`
+/// and `isdigit` are in the C library every build links, so the test needs no
+/// object of its own.
+#[test]
+fn extern_declarations_resolve_against_the_process_image() {
+    let src = "```fn\nextern \"C\" fn labs(n: number): number;\nextern \"C\" fn isdigit(c: number): boolean;\n```\n```exec\nprint(str(labs(-7)));\nprint(str(isdigit(55)));\nprint(str(isdigit(120)));\n```\n";
+    let out = run(src, "permissions:\n  ffi: [\"labs\", \"isdigit\"]\n");
+    assert_eq!(out, Ok("7\ntrue\nfalse\n".to_string()));
 }
 
 #[test]

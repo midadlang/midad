@@ -1185,9 +1185,14 @@ struct Helpers {
     list_set: FuncId,
     list_len: FuncId,
     list_at: FuncId,
+    list_at_or: FuncId,
     split: FuncId,
     join: FuncId,
     starts_with: FuncId,
+    ends_with: FuncId,
+    lines: FuncId,
+    url_encode: FuncId,
+    url_decode: FuncId,
     contains: FuncId,
     trim: FuncId,
     upper: FuncId,
@@ -1195,6 +1200,15 @@ struct Helpers {
     replace: FuncId,
     substr: FuncId,
     chars: FuncId,
+    abs_i64: FuncId,
+    abs_f64: FuncId,
+    min_i64: FuncId,
+    max_i64: FuncId,
+    min_f64: FuncId,
+    max_f64: FuncId,
+    round_i64: FuncId,
+    floor_i64: FuncId,
+    ceil_i64: FuncId,
     sha256_hex: FuncId,
     hmac_sha256_hex: FuncId,
     str_list_decref: FuncId,
@@ -1775,8 +1789,23 @@ pub(crate) fn reject_wildcard_grants(program: &Program<'_>) -> Result<(), Native
     Ok(())
 }
 
+/// A symbol the build links in has no call path in the Cranelift backends: the
+/// JIT registers no symbol for it and the object pipeline emits no relocation
+/// for it yet. Refuse by name and point at the backend that does call it,
+/// rather than emitting a call to nothing.
+fn reject_externs(program: &Program<'_>) -> Result<(), NativeError> {
+    match program.natives.iter().find(|n| n.lib.is_empty()) {
+        Some(n) => Err(NativeError::Unsupported(format!(
+            "`{}` is an `extern \"C\"` function, and the Cranelift backend cannot call a linked symbol yet: build this program with --backend c",
+            n.name
+        ))),
+        None => Ok(()),
+    }
+}
+
 pub fn compile(program: &Program<'_>) -> Result<Jit, NativeError> {
     reject_wildcard_grants(program)?;
+    reject_externs(program)?;
     // The JIT runs in this process, so the runtime takes the program's grants
     // from here. A whole-program build has its generated entry register them.
     // The directory first: a relative grant is anchored to it when the table is
@@ -1814,9 +1843,14 @@ pub fn compile(program: &Program<'_>) -> Result<Jit, NativeError> {
     jb.symbol("midad_rt_list_set", midad_rt::midad_rt_list_set as *const u8);
     jb.symbol("midad_rt_list_len", midad_rt::midad_rt_list_len as *const u8);
     jb.symbol("midad_rt_list_at", midad_rt::midad_rt_list_at as *const u8);
+    jb.symbol("midad_rt_list_at_or", midad_rt::midad_rt_list_at_or as *const u8);
     jb.symbol("midad_rt_split", midad_rt::midad_rt_split as *const u8);
     jb.symbol("midad_rt_join", midad_rt::midad_rt_join as *const u8);
     jb.symbol("midad_rt_starts_with", midad_rt::midad_rt_starts_with as *const u8);
+    jb.symbol("midad_rt_ends_with", midad_rt::midad_rt_ends_with as *const u8);
+    jb.symbol("midad_rt_lines", midad_rt::midad_rt_lines as *const u8);
+    jb.symbol("midad_rt_url_encode", midad_rt::midad_rt_url_encode as *const u8);
+    jb.symbol("midad_rt_url_decode", midad_rt::midad_rt_url_decode as *const u8);
     jb.symbol("midad_rt_contains", midad_rt::midad_rt_contains as *const u8);
     jb.symbol("midad_rt_trim", midad_rt::midad_rt_trim as *const u8);
     jb.symbol("midad_rt_upper", midad_rt::midad_rt_upper as *const u8);
@@ -1824,6 +1858,15 @@ pub fn compile(program: &Program<'_>) -> Result<Jit, NativeError> {
     jb.symbol("midad_rt_replace", midad_rt::midad_rt_replace as *const u8);
     jb.symbol("midad_rt_substr", midad_rt::midad_rt_substr as *const u8);
     jb.symbol("midad_rt_chars", midad_rt::midad_rt_chars as *const u8);
+    jb.symbol("midad_rt_abs_i64", midad_rt::midad_rt_abs_i64 as *const u8);
+    jb.symbol("midad_rt_abs_f64", midad_rt::midad_rt_abs_f64 as *const u8);
+    jb.symbol("midad_rt_min_i64", midad_rt::midad_rt_min_i64 as *const u8);
+    jb.symbol("midad_rt_max_i64", midad_rt::midad_rt_max_i64 as *const u8);
+    jb.symbol("midad_rt_min_f64", midad_rt::midad_rt_min_f64 as *const u8);
+    jb.symbol("midad_rt_max_f64", midad_rt::midad_rt_max_f64 as *const u8);
+    jb.symbol("midad_rt_round_i64", midad_rt::midad_rt_round_i64 as *const u8);
+    jb.symbol("midad_rt_floor_i64", midad_rt::midad_rt_floor_i64 as *const u8);
+    jb.symbol("midad_rt_ceil_i64", midad_rt::midad_rt_ceil_i64 as *const u8);
     jb.symbol("midad_rt_sha256_hex", midad_rt::midad_rt_sha256_hex as *const u8);
     jb.symbol("midad_rt_hmac_sha256_hex", midad_rt::midad_rt_hmac_sha256_hex as *const u8);
     jb.symbol("midad_rt_str_list_decref", midad_rt::midad_rt_str_list_decref as *const u8);
@@ -1923,6 +1966,7 @@ pub fn compile_object_with(
     extra_exports: &[&str],
     overrides: &ParamMap<'_>,
 ) -> Result<(Vec<u8>, HashMap<String, FuncSig>), NativeError> {
+    reject_externs(program)?;
     let (entry_rets, entry_params, entry_errs, _entry_param_errs) = resolve_all(program);
     if !program.functions.iter().any(|f| f.name == entry && native_with(&entry_rets, &entry_params, &entry_errs, f)) {
         return Err(NativeError::UnknownFunction(format!(
@@ -2210,6 +2254,9 @@ fn compile_into<M: Module>(
         let list_at = module
             .declare_function("midad_rt_list_at", Linkage::Import, &two)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let list_at_or = module
+            .declare_function("midad_rt_list_at_or", Linkage::Import, &three)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
         let split = module
             .declare_function("midad_rt_split", Linkage::Import, &two)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
@@ -2218,6 +2265,18 @@ fn compile_into<M: Module>(
             .map_err(|e| NativeError::Backend(e.to_string()))?;
         let starts_with = module
             .declare_function("midad_rt_starts_with", Linkage::Import, &two)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let ends_with = module
+            .declare_function("midad_rt_ends_with", Linkage::Import, &two)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let lines = module
+            .declare_function("midad_rt_lines", Linkage::Import, &one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let url_encode = module
+            .declare_function("midad_rt_url_encode", Linkage::Import, &one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let url_decode = module
+            .declare_function("midad_rt_url_decode", Linkage::Import, &one)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
         let contains = module
             .declare_function("midad_rt_contains", Linkage::Import, &two)
@@ -2245,6 +2304,42 @@ fn compile_into<M: Module>(
             .map_err(|e| NativeError::Backend(e.to_string()))?;
         let chars = module
             .declare_function("midad_rt_chars", Linkage::Import, &one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        // The number helpers: i64 in and out, f64 in and out, and f64 in with a
+        // whole i64 out for the three rounding calls.
+        let mut f64_f64 = Signature::new(CallConv::SystemV);
+        f64_f64.params.push(AbiParam::new(types::F64));
+        f64_f64.returns.push(AbiParam::new(types::F64));
+        let mut f64_two = Signature::new(CallConv::SystemV);
+        f64_two.params.push(AbiParam::new(types::F64));
+        f64_two.params.push(AbiParam::new(types::F64));
+        f64_two.returns.push(AbiParam::new(types::F64));
+        let abs_i64 = module
+            .declare_function("midad_rt_abs_i64", Linkage::Import, &one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let abs_f64 = module
+            .declare_function("midad_rt_abs_f64", Linkage::Import, &f64_f64)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let min_i64 = module
+            .declare_function("midad_rt_min_i64", Linkage::Import, &two)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let max_i64 = module
+            .declare_function("midad_rt_max_i64", Linkage::Import, &two)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let min_f64 = module
+            .declare_function("midad_rt_min_f64", Linkage::Import, &f64_two)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let max_f64 = module
+            .declare_function("midad_rt_max_f64", Linkage::Import, &f64_two)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let round_i64 = module
+            .declare_function("midad_rt_round_i64", Linkage::Import, &f64_one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let floor_i64 = module
+            .declare_function("midad_rt_floor_i64", Linkage::Import, &f64_one)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let ceil_i64 = module
+            .declare_function("midad_rt_ceil_i64", Linkage::Import, &f64_one)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
         let str_list_decref = module
             .declare_function("midad_rt_str_list_decref", Linkage::Import, &void_one)
@@ -2396,7 +2491,7 @@ fn compile_into<M: Module>(
         let res_decref = module
             .declare_function("midad_rt_res_decref", Linkage::Import, &void_one)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
-        Helpers { concat, strlen, streq, str_cmp, int_to_str, float_to_str, buf_new, buf_put, buf_put_escaped, buf_done, bool_to_str, json_float, json_string, json_list_int, json_list_float, json_list_str, json_map_s, json_map_str, json_opt_str, json_opt_int, json_opt_float, json_opt_bool, json_res_str, json_res_int, json_res_float, json_res_bool, incref, decref, empty, read_file, write_file, http_get, http_post, json_get, div_zero, depth_enter, depth_leave, overflow, opt_none, opt_is_some, opt_unwrap_or, box_i64, box_value, opt_unwrap_or_i64, list_new, list_push, list_set, list_len, list_at, split, join, starts_with, contains, trim, upper, lower, replace, substr, chars, sha256_hex, hmac_sha256_hex, str_list_decref, map_keys, map_new, map_put, map_del, map_get, map_get_opt, map_has, map_len, map_decref, map_decref_str, res_ok_i64, res_ok_str, res_err, res_err_scalar, res_err_list, res_err_map, res_err_opt, res_is_err, res_payload, res_unwrap_or_i64, res_unwrap_or_str, res_decref, print_i64, print_f64, print_bool, print_str, print_list, print_f64_list, print_map, parse_int, float_to_int, float_fixed }
+        Helpers { concat, strlen, streq, str_cmp, int_to_str, float_to_str, buf_new, buf_put, buf_put_escaped, buf_done, bool_to_str, json_float, json_string, json_list_int, json_list_float, json_list_str, json_map_s, json_map_str, json_opt_str, json_opt_int, json_opt_float, json_opt_bool, json_res_str, json_res_int, json_res_float, json_res_bool, incref, decref, empty, read_file, write_file, http_get, http_post, json_get, div_zero, depth_enter, depth_leave, overflow, opt_none, opt_is_some, opt_unwrap_or, box_i64, box_value, opt_unwrap_or_i64, list_new, list_push, list_set, list_len, list_at, list_at_or, split, join, starts_with, ends_with, lines, url_encode, url_decode, contains, trim, upper, lower, replace, substr, chars, abs_i64, abs_f64, min_i64, max_i64, min_f64, max_f64, round_i64, floor_i64, ceil_i64, sha256_hex, hmac_sha256_hex, str_list_decref, map_keys, map_new, map_put, map_del, map_get, map_get_opt, map_has, map_len, map_decref, map_decref_str, res_ok_i64, res_ok_str, res_err, res_err_scalar, res_err_list, res_err_map, res_err_opt, res_is_err, res_payload, res_unwrap_or_i64, res_unwrap_or_str, res_decref, print_i64, print_f64, print_bool, print_str, print_list, print_f64_list, print_map, parse_int, float_to_int, float_fixed }
     };
 
     let (rets, mut param_map, err_map, param_err_map) = resolve_all(program);
@@ -2941,6 +3036,7 @@ pub fn build_executable(program: &Program<'_>, entry: &str, out: &str) -> Result
 /// with no parameters, and the generated C `main` calls it.
 pub fn build_program_executable(program: &Program<'_>, out: &str) -> Result<(), NativeError> {
     reject_wildcard_grants(program)?;
+    reject_externs(program)?;
     if !program.routes.is_empty() {
         return Err(NativeError::Unsupported(
             "a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes)".to_string(),
@@ -4847,6 +4943,64 @@ fn build_expr<'s, M: Module>(
                 None => return Err(NativeError::Backend("list_at produced no value".into())),
             }
         }
+        // at_or(list, i, d): the item at `i`, or `d` when the index is outside
+        // the list. The default has to be the same kind of value as the items,
+        // because a native list holds one kind; the interpreter answers any
+        // default, so this refuses rather than answering something else.
+        ExprKind::Call("at_or", args) if args.len() == 3 => {
+            let l = build_expr(cx, &args[0], funcs, helpers, module)?;
+            let i = build_expr(cx, &args[1], funcs, helpers, module)?;
+            let d = build_expr(cx, &args[2], funcs, helpers, module)?;
+            let elem = match l.ty {
+                Ty::ListI | Ty::ListS | Ty::ListF => l.ty,
+                _ => return Err(NativeError::Unsupported("native at_or() needs a list first".into())),
+            };
+            if i.ty != Ty::Int {
+                return Err(NativeError::Unsupported("native at_or() needs (list, number index, default)".into()));
+            }
+            let fits = match elem {
+                Ty::ListI => d.ty == Ty::Int,
+                Ty::ListF => d.ty == Ty::Float,
+                _ => d.ty == Ty::Str,
+            };
+            if !fits {
+                return Err(NativeError::Unsupported(
+                    "native at_or() needs a default of the same type as the list's items".into(),
+                ));
+            }
+            // The default is a value the program wrote, so the result has to
+            // own it: on a hit the element is incref'd and the default
+            // released, on a miss the incref and the release cancel out and
+            // the default's own reference passes to the caller.
+            let mut default_owned = d.owned;
+            if elem == Ty::ListS && !default_owned {
+                let inc = module.declare_func_in_func(helpers.incref, cx.builder.func);
+                cx.builder.ins().call(inc, &[d.val]);
+                default_owned = true;
+            }
+            let dval = if elem == Ty::ListF { cx.builder.ins().bitcast(types::I64, MemFlags::new(), d.val) } else { d.val };
+            let callee = module.declare_func_in_func(helpers.list_at_or, cx.builder.func);
+            let call = cx.builder.ins().call(callee, &[l.val, i.val, dval]);
+            drop_temp(cx, l, helpers, module);
+            let got = cx.builder.inst_results(call).first().copied();
+            match got {
+                Some(r) if elem == Ty::ListS => {
+                    let inc = module.declare_func_in_func(helpers.incref, cx.builder.func);
+                    cx.builder.ins().call(inc, &[r]);
+                    if default_owned {
+                        let dec = module.declare_func_in_func(helpers.decref, cx.builder.func);
+                        cx.builder.ins().call(dec, &[d.val]);
+                    }
+                    V { val: r, ty: Ty::Str, owned: true }
+                }
+                Some(r) if elem == Ty::ListF => {
+                    let f = cx.builder.ins().bitcast(types::F64, MemFlags::new(), r);
+                    V::plain(f, Ty::Float)
+                }
+                Some(r) => V::plain(r, Ty::Int),
+                None => return Err(NativeError::Backend("list_at_or produced no value".into())),
+            }
+        }
         // split(s, sep): list of strings. Each element is a fresh string block
         // owned by the list, so the list is released with str_list_decref.
         ExprKind::Call("split", args) if args.len() == 2 => {
@@ -4884,6 +5038,78 @@ fn build_expr<'s, M: Module>(
                 None => return Err(NativeError::Backend("join produced no value".into())),
             }
         }
+        // abs, min, max: the type they were given is the type they answer, and
+        // a mix of int and float is refused here rather than widened, because
+        // the interpreter refuses it too (the language has no implicit numeric
+        // conversion).
+        ExprKind::Call("abs", args) if args.len() == 1 => {
+            let v = build_expr(cx, &args[0], funcs, helpers, module)?;
+            let (id, ty) = match v.ty {
+                Ty::Int => (helpers.abs_i64, Ty::Int),
+                Ty::Float => (helpers.abs_f64, Ty::Float),
+                _ => {
+                    return Err(NativeError::Unsupported(
+                        "native abs() needs a number".into(),
+                    ))
+                }
+            };
+            let callee = module.declare_func_in_func(id, cx.builder.func);
+            let call = cx.builder.ins().call(callee, &[v.val]);
+            drop_temp(cx, v, helpers, module);
+            match cx.builder.inst_results(call).first().copied() {
+                Some(r) => V::plain(r, ty),
+                None => return Err(NativeError::Backend("abs produced no value".into())),
+            }
+        }
+        ExprKind::Call(name @ ("min" | "max"), args) if args.len() == 2 => {
+            let a = build_expr(cx, &args[0], funcs, helpers, module)?;
+            let b = build_expr(cx, &args[1], funcs, helpers, module)?;
+            let want_min = *name == "min";
+            let (id, ty) = match (a.ty, b.ty) {
+                (Ty::Int, Ty::Int) => (if want_min { helpers.min_i64 } else { helpers.max_i64 }, Ty::Int),
+                (Ty::Float, Ty::Float) => (if want_min { helpers.min_f64 } else { helpers.max_f64 }, Ty::Float),
+                _ => {
+                    return Err(NativeError::Unsupported(
+                        "native min()/max() needs two ints or two floats: convert one side with int() or float()".into(),
+                    ))
+                }
+            };
+            let callee = module.declare_func_in_func(id, cx.builder.func);
+            let call = cx.builder.ins().call(callee, &[a.val, b.val]);
+            drop_temp(cx, a, helpers, module);
+            drop_temp(cx, b, helpers, module);
+            match cx.builder.inst_results(call).first().copied() {
+                Some(r) => V::plain(r, ty),
+                None => return Err(NativeError::Backend("min/max produced no value".into())),
+            }
+        }
+        // round, floor, ceil: a whole number out, from the same Rust methods the
+        // interpreter calls, and an int argument answers itself.
+        ExprKind::Call(name @ ("round" | "floor" | "ceil"), args) if args.len() == 1 => {
+            let v = build_expr(cx, &args[0], funcs, helpers, module)?;
+            match v.ty {
+                Ty::Int => V { val: v.val, ty: Ty::Int, owned: false },
+                Ty::Float => {
+                    let id = match *name {
+                        "round" => helpers.round_i64,
+                        "floor" => helpers.floor_i64,
+                        _ => helpers.ceil_i64,
+                    };
+                    let callee = module.declare_func_in_func(id, cx.builder.func);
+                    let call = cx.builder.ins().call(callee, &[v.val]);
+                    drop_temp(cx, v, helpers, module);
+                    match cx.builder.inst_results(call).first().copied() {
+                        Some(r) => V::plain(r, Ty::Int),
+                        None => return Err(NativeError::Backend("round/floor/ceil produced no value".into())),
+                    }
+                }
+                _ => {
+                    return Err(NativeError::Unsupported(
+                        "native round()/floor()/ceil() needs a number".into(),
+                    ))
+                }
+            }
+        }
         // starts_with(a, b): byte prefix test, the interpreter's str::starts_with.
         ExprKind::Call("starts_with", args) if args.len() == 2 => {
             let a = build_expr(cx, &args[0], funcs, helpers, module)?;
@@ -4903,6 +5129,42 @@ fn build_expr<'s, M: Module>(
             };
             let z = cx.builder.ins().iconst(types::I64, 0);
             V::plain(cx.builder.ins().icmp(IntCC::NotEqual, raw, z), Ty::Bool)
+        }
+        // ends_with(a, b): byte suffix test, the other half of starts_with.
+        ExprKind::Call("ends_with", args) if args.len() == 2 => {
+            let a = build_expr(cx, &args[0], funcs, helpers, module)?;
+            let b = build_expr(cx, &args[1], funcs, helpers, module)?;
+            if a.ty != Ty::Str || b.ty != Ty::Str {
+                return Err(NativeError::Unsupported(
+                    "native ends_with() needs (string, string)".into(),
+                ));
+            }
+            let callee = module.declare_func_in_func(helpers.ends_with, cx.builder.func);
+            let call = cx.builder.ins().call(callee, &[a.val, b.val]);
+            drop_temp(cx, a, helpers, module);
+            drop_temp(cx, b, helpers, module);
+            let raw = match cx.builder.inst_results(call).first() {
+                Some(r) => *r,
+                None => return Err(NativeError::Backend("ends_with produced no value".into())),
+            };
+            let z = cx.builder.ins().iconst(types::I64, 0);
+            V::plain(cx.builder.ins().icmp(IntCC::NotEqual, raw, z), Ty::Bool)
+        }
+        // lines(s): a list of strings, one per line.
+        ExprKind::Call("lines", args) if args.len() == 1 => {
+            let s = build_expr(cx, &args[0], funcs, helpers, module)?;
+            if s.ty != Ty::Str {
+                return Err(NativeError::Unsupported(
+                    "native lines() needs a string".into(),
+                ));
+            }
+            let callee = module.declare_func_in_func(helpers.lines, cx.builder.func);
+            let call = cx.builder.ins().call(callee, &[s.val]);
+            drop_temp(cx, s, helpers, module);
+            match cx.builder.inst_results(call).first() {
+                Some(r) => V { val: *r, ty: Ty::ListS, owned: true },
+                None => return Err(NativeError::Backend("lines produced no value".into())),
+            }
         }
         // contains(a, b) on strings. The interpreter also accepts (list, any),
         // which compares whole values; a native list slot holds one scalar, so
@@ -4928,7 +5190,9 @@ fn build_expr<'s, M: Module>(
         }
         // trim/upper/lower: one string in, one new string out, from the same
         // std methods the interpreter calls.
-        ExprKind::Call(name @ ("trim" | "upper" | "lower"), args) if args.len() == 1 => {
+        ExprKind::Call(name @ ("trim" | "upper" | "lower" | "url_encode" | "url_decode"), args)
+            if args.len() == 1 =>
+        {
             let s = build_expr(cx, &args[0], funcs, helpers, module)?;
             if s.ty != Ty::Str {
                 return Err(NativeError::Unsupported(format!(
@@ -4938,7 +5202,9 @@ fn build_expr<'s, M: Module>(
             let id = match *name {
                 "trim" => helpers.trim,
                 "upper" => helpers.upper,
-                _ => helpers.lower,
+                "lower" => helpers.lower,
+                "url_encode" => helpers.url_encode,
+                _ => helpers.url_decode,
             };
             let callee = module.declare_func_in_func(id, cx.builder.func);
             let call = cx.builder.ins().call(callee, &[s.val]);

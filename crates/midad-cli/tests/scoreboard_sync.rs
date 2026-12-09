@@ -9,6 +9,9 @@
 //! So this test has three modes, chosen by `MIDAD_GENERATED_CHECK`:
 //!
 //! - `pr` (CI on a pull request): the branch did not touch the generated pages.
+//!   The one exception is the generator's own pull request, the
+//!   `generated/pages-<sha>` branch that `.github/workflows/generated.yml`
+//!   opens, and only while that branch carries nothing but the three pages.
 //! - `skip` (CI on a push to main): the generated workflow owns them, and this
 //!   test would only report a staleness that the same workflow is about to fix.
 //! - unset (a local `cargo test`): the pages match their generators, which is
@@ -67,6 +70,51 @@ fn touched_generated(root: &PathBuf) -> Result<Vec<String>, String> {
     Ok(touched)
 }
 
+/// Every file this branch changed, against `origin/main`.
+fn touched_any(root: &PathBuf) -> Result<Vec<String>, String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["diff", "--name-only", "origin/main...HEAD"])
+        .output()
+        .map_err(|err| format!("this check runs git: {err}"))?;
+    if !out.status.success() {
+        let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(format!(
+            "cannot diff against origin/main, so the branch cannot be checked: {why}\nRun `git fetch origin main` first."
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
+/// Whether this is the generator's own pull request.
+///
+/// `.github/workflows/generated.yml` commits the pages a generator owns to a
+/// branch named `generated/pages-<sha>` and opens a pull request from it. That
+/// is the only branch this check exempts, and only when it carries nothing but
+/// those pages: a file outside them still fails it.
+fn is_generator_branch(root: &PathBuf) -> bool {
+    let name = std::env::var("GITHUB_HEAD_REF")
+        .ok()
+        .filter(|name| !name.is_empty())
+        .or_else(|| {
+            Command::new("git")
+                .arg("-C")
+                .arg(root)
+                .args(["rev-parse", "--abbrev-ref", "HEAD"])
+                .output()
+                .ok()
+                .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        })
+        .unwrap_or_default();
+    name.starts_with("generated/pages-")
+}
+
 #[test]
 fn scoreboard_matches_its_generator() {
     let root = root();
@@ -91,6 +139,27 @@ fn scoreboard_matches_its_generator() {
             // hole this test exists to close.
             Err(err) => panic!("{err}"),
         };
+        if is_generator_branch(&root) {
+            let all = match touched_any(&root) {
+                Ok(all) => all,
+                Err(err) => panic!("{err}"),
+            };
+            let stray: Vec<&str> = all
+                .iter()
+                .map(String::as_str)
+                .filter(|name| !GENERATED.contains(name))
+                .collect();
+            assert!(
+                stray.is_empty(),
+                "the generator's own branch changed files it does not own:\n{}\n\nA `generated/pages-` branch may carry docs/SCOREBOARD.md, docs/scoreboard-history.json and docs/READINESS-SCORE.md, and nothing else.",
+                stray.join("\n")
+            );
+            eprintln!(
+                "this is the generator's own pull request, so the pages it carries are the point of it: {}",
+                touched.join(", ")
+            );
+            return;
+        }
         assert!(
             touched.is_empty(),
             "this pull request commits a page a generator owns:\n{}\n\nDrop those files from the branch. Main regenerates them after the merge, in .github/workflows/generated.yml, and a branch that carries them conflicts with every other open branch as soon as one of them merges.",

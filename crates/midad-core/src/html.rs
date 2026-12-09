@@ -699,7 +699,7 @@ pub fn plan<'a, 'b>(nodes: &'b [Node<'a>]) -> Result<Vec<Seg>, String> {
             }
             Op::JumpIfFalse { .. } | Op::Jump(_) | Op::Iter { .. } | Op::Next { .. } => {
                 return Err(
-                    "a template with `if` or `for` is rendered by the interpreter only for now: the native \n         backends cannot emit the branch or the loop yet".to_string(),
+                    "a template with `if` or `for` runs in the interpreter: the native backends do not emit the branch or the loop yet".to_string(),
                 )
             }
         }
