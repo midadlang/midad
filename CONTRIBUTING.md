@@ -22,6 +22,24 @@ that only builds in one variant is a broken change.
 undefined reference at link time until the staticlib is rebuilt, and that error
 reads exactly like a codegen bug.
 
+## Resyncing with main
+
+`CHANGELOG.md` conflicts whenever your branch and main both added an entry under
+`Unreleased`, and that is the only conflict a branch should ever have to
+resolve by hand. One command does it:
+
+```sh
+./scripts/sync-main.sh
+```
+
+It merges `origin/main`, keeps both sides of the changelog, takes main's copy of
+the three generated pages (see above: a branch never carries its own), and
+commits the result on your branch. Anything else that conflicts stops it, so a
+real conflict still needs you. It does not run the tests.
+
+`./scripts/check-conflict-markers.sh` fails if a tracked file still carries a
+merge conflict marker. It runs in CI and inside `sync-main.sh`.
+
 ## Start here
 
 Nothing on this list needs a meeting, and none of it needs the whole language in

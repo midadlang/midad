@@ -13,6 +13,17 @@ what changed and what to do about it.
 ### Added
 - **A project can build C and C++ sources and link them into the program.** `[native]` in `midad.toml` lists `sources` (a `.c` file is compiled with `cc`, a `.cc`/`.cpp`/`.cxx`/`.c++` file with `c++`), `include`, `libs`, `cflags`, `cxxflags` and `ldflags`, and `midad build --native-all --backend c` compiles them and links the objects into the executable it produces, so an `extern "C" fn` declaration resolves. `midad run` builds the same objects into a shared object and loads it, which is what puts the project's own symbol where the interpreter's lookup finds it. A C++ definition has to be `extern "C"`: one that is not fails at link with the file and line that defines it rather than a linker dump, and a symbol the program declares that nothing defines names the `.md` file that declared it. A machine with no compiler is told which package to install. Objects are cached outside the project, so the interpreted path compiles a source once. See [docs/FFI.md](docs/FFI.md) and [examples/ffi](examples/ffi/). [What changed](https://midad.dev/changelog/ffi-builds-c-and-cpp/)
 
+- **A served program can say how long one request may take.**
+  `--request-budget <ms>` on `midad run`, or `request_budget_ms` under `[serve]`
+  in `midad.toml` (the flag wins), raises the per-request budget for the whole
+  process: the wall clock and the step allowance together, at 25,000 steps per
+  millisecond. The default is unchanged at 2000 ms and 50,000,000 steps, and both
+  paths get the same pair, so a compiled handler and an interpreted one still
+  stop on one rule. Before this, a handler that needed three seconds answered
+  `500 {"error":"time budget exhausted"}` and the only way past it was to edit
+  the compiler. See [docs/LIMITS.md](docs/LIMITS.md) for why the default is what
+  it is.
+
 - **A program calls C.** A `fn` block can take `extern "C" fn add(a: number, b: number): number;`, with `as "mx_add"` when the C symbol differs from the name the program calls. The checker treats the declaration as an ordinary signature and keys the `ffi` grant by the symbol, so `ffi: ["mx_add"]` is what a program needs. What crosses: `number` as a 64-bit `long`, `float` as `double`, `boolean` as a C `int` holding 0 or 1; a `string` in the signature is refused by name (E0306) in both directions, because a midad string is a reference-counted object and there is no conversion yet, and the rule that will govern one (who frees a returned `const char *`) is written in [docs/NATIVE.md](docs/NATIVE.md) before the conversion exists. The interpreter resolves the linked symbol against the process image, the C backend emits the prototype and a direct call, and Cranelift refuses the program by name and says to build with `--backend c`. What to do: nothing until a program declares one; one that declares an `extern "C"` function without listing its symbol under `ffi` is refused.
 - **`test` blocks and `midad test`.** A file can carry `test:NAME` blocks next to the code they are about, and `midad test <file.md|dir>` runs every one of them, in the file and in every file it imports, printing one line per test and exiting 1 when one failed. Each test gets a fresh runtime: the `exec` block does not run first, `persist:` is never written, and a `state` a test changes is back to its initial value before the next test starts, so the order the tests are written in cannot change what they prove. Two builtins exist for tests and nowhere else: `assert(condition)` and `assert_eq(got, expected)`, the second naming both sides when it fails; a program that calls either from `exec`, a function, a route or a command is still refused with `unknown function`. What to do: nothing. A file with no `test` block behaves exactly as before, `midad run` never runs one, and no backend compiles one. Not in yet: the checker does not type-check a test body, and there is no setup, teardown, filter or parallel run.
 - **`test` blocks and `midad test`.** A file can carry `test:NAME` blocks next to the code they are about, and `midad test <file.md|dir>` runs every one of them, in the file and in every file it imports, printing one line per test and exiting 1 when one failed. Each test gets a fresh runtime: the `exec` block does not run first, `persist:` is never written, and a `state` a test changes is back to its initial value before the next test starts, so the order the tests are written in cannot change what they prove. Two builtins exist for tests and nowhere else: `assert(condition)` and `assert_eq(got, expected)`, the second naming both sides when it fails; a program that calls either from `exec`, a function, a route or a command is still refused with `unknown function`. What to do: nothing. A file with no `test` block behaves exactly as before, `midad run` never runs one, and no backend compiles one. Not in yet: the checker does not type-check a test body, and there is no setup, teardown, filter or parallel run. [What changed](https://midad.dev/changelog/tests-live-next-to-the-code/)
@@ -148,6 +159,15 @@ The release that makes the checker say what to write. Most of it is messages: a 
   vector run through the interpreter, the C backend and Cranelift, and a
   disagreement on any path fails the build.
 ### Fixed
+
+- An element read with `at` on the left of `+` builds on the C backend.
+  `at(xs, 0) + "v"` printed `av` under `midad run` and failed with `--backend
+  c`: the emitter called the expression a boxed `MxVal` while the code it had
+  already generated for `+` was a `MxStr *`, so `mx_rv` was handed the wrong
+  type and `cc` stopped on a generated line that names nothing in the source.
+  A dynamic value now takes the type of the other operand, which is what the
+  lowering was doing all along. Nothing to do; wrapping the element in
+  `str(...)` still works.
 
 - A `before` block can call an imported module function. It was `E0242: unknown
   function` there and fine in a route body and in a function body, because the

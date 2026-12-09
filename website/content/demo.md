@@ -23,7 +23,7 @@ on load and a browser only allows that when the sound is off; the controls unmut
 The file is a `fn` block that answers whether a number is prime, and an `exec` block that
 counts with it:
 
-````midad run
+````midad run primes.md
 ---
 midad: "0.1"
 module: primes
