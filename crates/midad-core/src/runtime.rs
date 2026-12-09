@@ -861,7 +861,7 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 Instr::CallInPlace { call, argc, slot } => {
                     let name = p.calls[call as usize];
                     let rest = stack.split_off(stack.len().saturating_sub(argc as usize - 1));
-                    let want_list = matches!(name, "push" | "set_at" | "remove_at" | "sort" | "sort_by");
+                    let want_list = crate::check::in_place_kind(name) == Some(true);
                     let fits = matches!((want_list, &slots[slot as usize]), (true, Value::List(_)) | (false, Value::Map(_)));
                     let mut vals = Vec::with_capacity(rest.len() + 1);
                     if fits {
@@ -1269,7 +1269,7 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 // push/put O(n) and any loop building a collection O(n^2).
                 if let (Some(first), Some(fname)) = (args.first(), Some(*name)) {
                     if let ExprKind::Ident(vn) = first.kind {
-                        let want_list = matches!(fname, "push" | "set_at" | "remove_at" | "sort" | "sort_by");
+                        let want_list = crate::check::in_place_kind(fname) == Some(true);
                         // `put` and `del` used to take this path too, mutating the
                         // map in its slot. Since 2026-12-08 a map value is copied
                         // on put and on del, so the answer is a new map and the
