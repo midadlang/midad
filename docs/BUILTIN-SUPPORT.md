@@ -15,12 +15,12 @@ if these rows disagree with it.
 
 | measured | count |
 | --- | ---: |
-| builtins in the table | 83 |
-| C builds | 65 |
-| C refuses by name | 14 |
+| builtins in the table | 85 |
+| C builds | 66 |
+| C refuses by name | 15 |
 | C refuses, Cranelift builds (the documented fallback) | 4 |
-| Cranelift builds | 49 |
-| Cranelift refuses by name | 34 |
+| Cranelift builds | 50 |
+| Cranelift refuses by name | 35 |
 | cells that are a probe error rather than an answer | 0 |
 
 How to read a cell:
@@ -52,6 +52,7 @@ call site. `none` means no grant is needed in any backend.
 | `Some` | ok | yes | yes | none |
 | `abs` | ok | yes | yes | none |
 | `at` | ok | yes | yes | none |
+| `at_or` | ok | yes | yes | none |
 | `ceil` | ok | yes | yes | none |
 | `chars` | ok | yes | yes | none |
 | `contains` | ok | yes | yes | none |
@@ -113,6 +114,7 @@ call site. `none` means no grant is needed in any backend.
 | `round` | ok | yes | yes | none |
 | `set_at` | ok | yes | yes | none |
 | `sort` | ok | no, refused | no, refused | none |
+| `sort_by` | ok | no, refused | no, refused | none |
 | `split` | ok | yes | yes | none |
 | `starts_with` | ok | yes | yes | none |
 | `str` | ok | yes | yes | none |

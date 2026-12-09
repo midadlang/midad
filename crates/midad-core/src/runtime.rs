@@ -861,7 +861,7 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 Instr::CallInPlace { call, argc, slot } => {
                     let name = p.calls[call as usize];
                     let rest = stack.split_off(stack.len().saturating_sub(argc as usize - 1));
-                    let want_list = matches!(name, "push" | "set_at" | "remove_at" | "sort");
+                    let want_list = matches!(name, "push" | "set_at" | "remove_at" | "sort" | "sort_by");
                     let fits = matches!((want_list, &slots[slot as usize]), (true, Value::List(_)) | (false, Value::Map(_)));
                     let mut vals = Vec::with_capacity(rest.len() + 1);
                     if fits {
@@ -1269,7 +1269,7 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 // push/put O(n) and any loop building a collection O(n^2).
                 if let (Some(first), Some(fname)) = (args.first(), Some(*name)) {
                     if let ExprKind::Ident(vn) = first.kind {
-                        let want_list = matches!(fname, "push" | "set_at" | "remove_at" | "sort");
+                        let want_list = matches!(fname, "push" | "set_at" | "remove_at" | "sort" | "sort_by");
                         // `put` and `del` used to take this path too, mutating the
                         // map in its slot. Since 2026-12-08 a map value is copied
                         // on put and on del, so the answer is a new map and the
@@ -1546,6 +1546,61 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 } else {
                     return rt(span, format!("`{name}`: list must hold only ints or only strings"));
                 }
+                Ok((Value::List(l), Value::Null))
+            }
+            // Sort by a named field on each map. The language has no closures, so
+            // the field is the whole key: it must be there on every element, and
+            // the values must be one comparable type, or the program stops.
+            "sort_by" => {
+                let field = rest.into_iter().next().unwrap_or(Value::Null);
+                let Value::Str(field) = field else {
+                    return rt(span, format!("`{name}`: expected (list, string)"));
+                };
+                let items = Arc::make_mut(&mut l);
+                let mut all_int = true;
+                let mut all_float = true;
+                let mut all_str = true;
+                for v in items.iter() {
+                    let Value::Map(m) = v else {
+                        return rt(span, format!("`{name}`: every element must be a map, and one is not"));
+                    };
+                    match m.get(field.as_str()) {
+                        Some(Value::Int(_)) => {
+                            all_float = false;
+                            all_str = false;
+                        }
+                        Some(Value::Float(_)) => {
+                            all_int = false;
+                            all_str = false;
+                        }
+                        Some(Value::Str(_)) => {
+                            all_int = false;
+                            all_float = false;
+                        }
+                        Some(_) => {
+                            return rt(span, format!("`{name}`: `{field}` must be all ints, all floats or all strings"));
+                        }
+                        None => {
+                            return rt(span, format!("`{name}`: an element has no `{field}` field"));
+                        }
+                    }
+                }
+                if !(all_int || all_float || all_str) {
+                    return rt(span, format!("`{name}`: `{field}` must be all ints, all floats or all strings"));
+                }
+                items.sort_by(|x, y| {
+                    let (Value::Map(mx), Value::Map(my)) = (x, y) else {
+                        return std::cmp::Ordering::Equal;
+                    };
+                    match (mx.get(field.as_str()), my.get(field.as_str())) {
+                        (Some(Value::Int(a)), Some(Value::Int(b))) => a.cmp(b),
+                        (Some(Value::Float(a)), Some(Value::Float(b))) => {
+                            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+                        }
+                        (Some(Value::Str(a)), Some(Value::Str(b))) => a.cmp(b),
+                        _ => std::cmp::Ordering::Equal,
+                    }
+                });
                 Ok((Value::List(l), Value::Null))
             }
             _ => rt(span, format!("`{name}` is not a list edit")),
@@ -2283,6 +2338,19 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                         s.lines().map(|l| Value::Str(l.to_string())).collect(),
                     ))),
                     _ => bad("expected (string)"),
+                }
+            }
+            // `at` stops the program on an index outside the list; this answers
+            // the default instead, which is the only way to read "the third item
+            // if there is one" without a length check first.
+            "at_or" => {
+                need(3)?;
+                match (&a[0], &a[1]) {
+                    (Value::List(l), Value::Int(i)) => match usize::try_from(*i).ok().filter(|i| *i < l.len()) {
+                        Some(i) => Ok(l[i].clone()),
+                        None => Ok(a[2].clone()),
+                    },
+                    _ => bad("expected (list, int, any)"),
                 }
             }
             // SHA-256 and HMAC-SHA-256 answer lowercase hex: 64 characters,

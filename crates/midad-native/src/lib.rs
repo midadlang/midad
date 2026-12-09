@@ -1185,6 +1185,7 @@ struct Helpers {
     list_set: FuncId,
     list_len: FuncId,
     list_at: FuncId,
+    list_at_or: FuncId,
     split: FuncId,
     join: FuncId,
     starts_with: FuncId,
@@ -1840,6 +1841,7 @@ pub fn compile(program: &Program<'_>) -> Result<Jit, NativeError> {
     jb.symbol("midad_rt_list_set", midad_rt::midad_rt_list_set as *const u8);
     jb.symbol("midad_rt_list_len", midad_rt::midad_rt_list_len as *const u8);
     jb.symbol("midad_rt_list_at", midad_rt::midad_rt_list_at as *const u8);
+    jb.symbol("midad_rt_list_at_or", midad_rt::midad_rt_list_at_or as *const u8);
     jb.symbol("midad_rt_split", midad_rt::midad_rt_split as *const u8);
     jb.symbol("midad_rt_join", midad_rt::midad_rt_join as *const u8);
     jb.symbol("midad_rt_starts_with", midad_rt::midad_rt_starts_with as *const u8);
@@ -2248,6 +2250,9 @@ fn compile_into<M: Module>(
         let list_at = module
             .declare_function("midad_rt_list_at", Linkage::Import, &two)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
+        let list_at_or = module
+            .declare_function("midad_rt_list_at_or", Linkage::Import, &three)
+            .map_err(|e| NativeError::Backend(e.to_string()))?;
         let split = module
             .declare_function("midad_rt_split", Linkage::Import, &two)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
@@ -2476,7 +2481,7 @@ fn compile_into<M: Module>(
         let res_decref = module
             .declare_function("midad_rt_res_decref", Linkage::Import, &void_one)
             .map_err(|e| NativeError::Backend(e.to_string()))?;
-        Helpers { concat, strlen, streq, str_cmp, int_to_str, float_to_str, buf_new, buf_put, buf_put_escaped, buf_done, bool_to_str, json_float, json_string, json_list_int, json_list_float, json_list_str, json_map_s, json_map_str, json_opt_str, json_opt_int, json_opt_float, json_opt_bool, json_res_str, json_res_int, json_res_float, json_res_bool, incref, decref, empty, read_file, write_file, http_get, http_post, json_get, div_zero, depth_enter, depth_leave, overflow, opt_none, opt_is_some, opt_unwrap_or, box_i64, box_value, opt_unwrap_or_i64, list_new, list_push, list_set, list_len, list_at, split, join, starts_with, ends_with, lines, contains, trim, upper, lower, replace, substr, chars, abs_i64, abs_f64, min_i64, max_i64, min_f64, max_f64, round_i64, floor_i64, ceil_i64, sha256_hex, hmac_sha256_hex, str_list_decref, map_keys, map_new, map_put, map_del, map_get, map_get_opt, map_has, map_len, map_decref, map_decref_str, res_ok_i64, res_ok_str, res_err, res_err_scalar, res_err_list, res_err_map, res_err_opt, res_is_err, res_payload, res_unwrap_or_i64, res_unwrap_or_str, res_decref, print_i64, print_f64, print_bool, print_str, print_list, print_f64_list, print_map, parse_int, float_to_int, float_fixed }
+        Helpers { concat, strlen, streq, str_cmp, int_to_str, float_to_str, buf_new, buf_put, buf_put_escaped, buf_done, bool_to_str, json_float, json_string, json_list_int, json_list_float, json_list_str, json_map_s, json_map_str, json_opt_str, json_opt_int, json_opt_float, json_opt_bool, json_res_str, json_res_int, json_res_float, json_res_bool, incref, decref, empty, read_file, write_file, http_get, http_post, json_get, div_zero, depth_enter, depth_leave, overflow, opt_none, opt_is_some, opt_unwrap_or, box_i64, box_value, opt_unwrap_or_i64, list_new, list_push, list_set, list_len, list_at, list_at_or, split, join, starts_with, ends_with, lines, contains, trim, upper, lower, replace, substr, chars, abs_i64, abs_f64, min_i64, max_i64, min_f64, max_f64, round_i64, floor_i64, ceil_i64, sha256_hex, hmac_sha256_hex, str_list_decref, map_keys, map_new, map_put, map_del, map_get, map_get_opt, map_has, map_len, map_decref, map_decref_str, res_ok_i64, res_ok_str, res_err, res_err_scalar, res_err_list, res_err_map, res_err_opt, res_is_err, res_payload, res_unwrap_or_i64, res_unwrap_or_str, res_decref, print_i64, print_f64, print_bool, print_str, print_list, print_f64_list, print_map, parse_int, float_to_int, float_fixed }
     };
 
     let (rets, mut param_map, err_map, param_err_map) = resolve_all(program);
@@ -4926,6 +4931,64 @@ fn build_expr<'s, M: Module>(
                 }
                 Some(r) => V::plain(r, Ty::Int),
                 None => return Err(NativeError::Backend("list_at produced no value".into())),
+            }
+        }
+        // at_or(list, i, d): the item at `i`, or `d` when the index is outside
+        // the list. The default has to be the same kind of value as the items,
+        // because a native list holds one kind; the interpreter answers any
+        // default, so this refuses rather than answering something else.
+        ExprKind::Call("at_or", args) if args.len() == 3 => {
+            let l = build_expr(cx, &args[0], funcs, helpers, module)?;
+            let i = build_expr(cx, &args[1], funcs, helpers, module)?;
+            let d = build_expr(cx, &args[2], funcs, helpers, module)?;
+            let elem = match l.ty {
+                Ty::ListI | Ty::ListS | Ty::ListF => l.ty,
+                _ => return Err(NativeError::Unsupported("native at_or() needs a list first".into())),
+            };
+            if i.ty != Ty::Int {
+                return Err(NativeError::Unsupported("native at_or() needs (list, number index, default)".into()));
+            }
+            let fits = match elem {
+                Ty::ListI => d.ty == Ty::Int,
+                Ty::ListF => d.ty == Ty::Float,
+                _ => d.ty == Ty::Str,
+            };
+            if !fits {
+                return Err(NativeError::Unsupported(
+                    "native at_or() needs a default of the same type as the list's items".into(),
+                ));
+            }
+            // The default is a value the program wrote, so the result has to
+            // own it: on a hit the element is incref'd and the default
+            // released, on a miss the incref and the release cancel out and
+            // the default's own reference passes to the caller.
+            let mut default_owned = d.owned;
+            if elem == Ty::ListS && !default_owned {
+                let inc = module.declare_func_in_func(helpers.incref, cx.builder.func);
+                cx.builder.ins().call(inc, &[d.val]);
+                default_owned = true;
+            }
+            let dval = if elem == Ty::ListF { cx.builder.ins().bitcast(types::I64, MemFlags::new(), d.val) } else { d.val };
+            let callee = module.declare_func_in_func(helpers.list_at_or, cx.builder.func);
+            let call = cx.builder.ins().call(callee, &[l.val, i.val, dval]);
+            drop_temp(cx, l, helpers, module);
+            let got = cx.builder.inst_results(call).first().copied();
+            match got {
+                Some(r) if elem == Ty::ListS => {
+                    let inc = module.declare_func_in_func(helpers.incref, cx.builder.func);
+                    cx.builder.ins().call(inc, &[r]);
+                    if default_owned {
+                        let dec = module.declare_func_in_func(helpers.decref, cx.builder.func);
+                        cx.builder.ins().call(dec, &[d.val]);
+                    }
+                    V { val: r, ty: Ty::Str, owned: true }
+                }
+                Some(r) if elem == Ty::ListF => {
+                    let f = cx.builder.ins().bitcast(types::F64, MemFlags::new(), r);
+                    V::plain(f, Ty::Float)
+                }
+                Some(r) => V::plain(r, Ty::Int),
+                None => return Err(NativeError::Backend("list_at_or produced no value".into())),
             }
         }
         // split(s, sep): list of strings. Each element is a fresh string block
