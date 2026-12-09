@@ -484,7 +484,7 @@ fn fn_ret_ty<'s>(f: &FunctionBlock<'s>, params: &[Ty], rets: &RetMap<'s>) -> Opt
     if f.ret == Type::Res {
         return infer_ctor_payload(f, params, rets, "Ok").and_then(res_ty_of).map(Some);
     }
-    Ty::of(f.ret).map(Some)
+    Ty::of(f.ret.clone()).map(Some)
 }
 
 /// Infer the Ok payload of a `result`-typed parameter. Sources, all of
@@ -513,7 +513,7 @@ fn infer_payload_param<'s>(
     let mut names = vec![name.to_string()];
     names.extend(bindings);
     let mut found = Vec::new();
-    pin_stmts(&f.body, &names, f.ret, env, rets, &mut found, false);
+    pin_stmts(&f.body, &names, f.ret.clone(), env, rets, &mut found, false);
     let first = *found.first()?;
     if !found.iter().all(|t| *t == first) {
         return None;
@@ -540,7 +540,7 @@ fn infer_param_err<'s>(
         return Some(Ty::Str);
     }
     let mut found = Vec::new();
-    pin_stmts(&f.body, &bindings, f.ret, env, rets, &mut found, true);
+    pin_stmts(&f.body, &bindings, f.ret.clone(), env, rets, &mut found, true);
     let first = match found.first() {
         Some(t) => *t,
         None => return Some(Ty::Str),
@@ -688,7 +688,7 @@ fn pin_stmts(
             Stmt::Return { expr: Some(e), .. } => {
                 if let ExprKind::Ident(n) = &e.kind {
                     if names.iter().any(|m| m == n) {
-                        if let Some(t @ (Ty::Int | Ty::Float | Ty::Str | Ty::Bool)) = Ty::of(ret) {
+                        if let Some(t @ (Ty::Int | Ty::Float | Ty::Str | Ty::Bool)) = Ty::of(ret.clone()) {
                             out.push(t);
                         }
                     }
@@ -697,17 +697,17 @@ fn pin_stmts(
             }
             Stmt::If { cond, then, els, .. } => {
                 pin_expr(cond, names, env, rets, out, for_err);
-                pin_stmts(then, names, ret, env, rets, out, for_err);
-                pin_stmts(els, names, ret, env, rets, out, for_err);
+                pin_stmts(then, names, ret.clone(), env, rets, out, for_err);
+                pin_stmts(els, names, ret.clone(), env, rets, out, for_err);
             }
             Stmt::IfLet { expr, then, els, .. } => {
                 pin_expr(expr, names, env, rets, out, for_err);
-                pin_stmts(then, names, ret, env, rets, out, for_err);
-                pin_stmts(els, names, ret, env, rets, out, for_err);
+                pin_stmts(then, names, ret.clone(), env, rets, out, for_err);
+                pin_stmts(els, names, ret.clone(), env, rets, out, for_err);
             }
             Stmt::While { cond, body, .. } => {
                 pin_expr(cond, names, env, rets, out, for_err);
-                pin_stmts(body, names, ret, env, rets, out, for_err);
+                pin_stmts(body, names, ret.clone(), env, rets, out, for_err);
             }
             _ => {}
         }
@@ -947,7 +947,7 @@ fn resolve_params<'s>(
     f: &FunctionBlock<'s>,
     rets: &RetMap<'s>,
 ) -> Option<(Vec<Ty>, Vec<Ty>)> {
-    let mut out: Vec<Option<Ty>> = f.params.iter().map(|(_, t)| Ty::of(*t)).collect();
+    let mut out: Vec<Option<Ty>> = f.params.iter().map(|(_, t)| Ty::of(t.clone())).collect();
     // scalar params known so far feed default-type inference
     let env: HashMap<&str, Ty> = f
         .params
@@ -1065,7 +1065,7 @@ impl V {
 /// True when a function is inside the statically typed scalar subset,
 /// ignoring cross-function inference (a conservative single-function check).
 pub fn is_native_subset(f: &FunctionBlock<'_>) -> bool {
-    let ps: Vec<Ty> = f.params.iter().filter_map(|(_, t)| Ty::of(*t)).collect();
+    let ps: Vec<Ty> = f.params.iter().filter_map(|(_, t)| Ty::of(t.clone())).collect();
     ps.len() == f.params.len() && fn_ret_ty(f, &ps, &HashMap::new()).is_some()
 }
 
@@ -2626,7 +2626,7 @@ fn compile_into<M: Module>(
 /// pick a representation: the element kind comes from the initialiser, so
 /// `tags: list = ["a"]` is a list of strings and `at` on it returns a string.
 fn state_ty(st: &midad_core::ast::StateDeclaration<'_>) -> Result<Ty, NativeError> {
-    let declared = Ty::of(st.ty)
+    let declared = Ty::of(st.ty.clone())
         .ok_or_else(|| NativeError::Unsupported(format!("the type of state `{}`", st.name)))?;
     if declared != Ty::ListI {
         return Ok(declared);

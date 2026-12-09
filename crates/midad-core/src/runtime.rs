@@ -310,7 +310,7 @@ impl<'a> Runtime<'a> {
                     for s in &prog.states {
                         if let Some(v) = obj.get(s.name) {
                             let v = Value::from_json(v);
-                            if type_ok(s.ty, &v) {
+                            if type_ok(s.ty.clone(), &v) {
                                 rt_.state.insert(s.name, v);
                             }
                         }
@@ -1019,9 +1019,9 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                     if let Some(slot) = scopes.iter_mut().rev().find_map(|m| m.get_mut(name)) {
                         *slot = v;
                     } else if let Some(slot) = self.state.get_mut(name) {
-                        let want = self.prog.states.iter().find(|s| s.name == *name).map(|s| s.ty);
+                        let want = self.prog.states.iter().find(|s| s.name == *name).map(|s| s.ty.clone());
                         if let Some(w) = want {
-                            if !type_ok(w, &v) {
+                            if !type_ok(w.clone(), &v) {
                                 return rt(*span, format!("state `{name}` is {}, cannot store {}", w.name(), v.type_name()));
                             }
                         }
@@ -1444,7 +1444,7 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
         let mut frame = self.frame_pool.pop().unwrap_or_default();
         frame.vars.clear();
         for ((pn, pt), v) in f.params.iter().zip(args) {
-            if !type_ok(*pt, &v) {
+            if !type_ok(pt.clone(), &v) {
                 return rt(span, format!("argument `{pn}` of `{name}` must be {}, found {}", pt.name(), v.type_name()));
             }
             frame.insert(pn, v);
@@ -1472,7 +1472,7 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
             s.vars.clear();
             self.frame_pool.push(s);
         }
-        if f.ret != Type::Void && !type_ok(f.ret, &out) {
+        if f.ret != Type::Void && !type_ok(f.ret.clone(), &out) {
             return rt(span, format!("`{name}` must return {}, got {}", f.ret.name(), out.type_name()));
         }
         Ok(out)
