@@ -396,6 +396,7 @@ NAV = [
         ("cli/index.md", "Command overview"),
         ("cli/check.md", "midad check"),
         ("cli/run.md", "midad run"),
+        ("cli/test.md", "midad test"),
         ("cli/build.md", "midad build"),
         ("cli/fmt.md", "midad fmt"),
         ("cli/new.md", "midad new"),

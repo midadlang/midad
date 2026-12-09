@@ -536,11 +536,34 @@
   }
  },
  {
+<<<<<<< HEAD
   "date": "2026-12-09 01:55",
   "total": 91,
   "areas": {
    "Language features": 100,
    "Checker": 98,
+=======
+  "date": "2026-12-09 00:47",
+  "total": 91,
+  "areas": {
+   "Language features": 100,
+   "Checker": 99,
+   "Backends": 100,
+   "Tests": 100,
+   "Docs": 100,
+   "LLM-writability": 55,
+   "Speed": 74,
+   "Safety": 94,
+   "Distribution readiness": 100
+  }
+ },
+ {
+  "date": "2026-12-09 01:30",
+  "total": 91,
+  "areas": {
+   "Language features": 100,
+   "Checker": 99,
+>>>>>>> refs/remotes/origin/main
    "Backends": 100,
    "Tests": 96,
    "Docs": 100,
@@ -549,5 +572,23 @@
    "Safety": 94,
    "Distribution readiness": 100
   }
+<<<<<<< HEAD
+=======
+ },
+ {
+  "date": "2026-12-09 02:19",
+  "total": 91,
+  "areas": {
+   "Language features": 100,
+   "Checker": 99,
+   "Backends": 100,
+   "Tests": 100,
+   "Docs": 100,
+   "LLM-writability": 55,
+   "Speed": 74,
+   "Safety": 94,
+   "Distribution readiness": 100
+  }
+>>>>>>> refs/remotes/origin/main
  }
 ]

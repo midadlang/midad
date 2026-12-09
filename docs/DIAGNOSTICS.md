@@ -147,6 +147,9 @@ at the call site and carries its own advice.
 | `E0171` | error | route path must start with `/`, e.g. ```route:GET /items/:id | write the path with a leading slash, for example `route:GET /items/:id` |
 | `E0172` | error | invalid route handler `{h}` | a route takes a method, a path and at most a handler name: `route:GET /items api.list` |
 | `E0173` | error | route {} {} names handler `{}` and also has statements | keep one: either the handler name in the fence, or the statements in the body |
+| `E0174` | error | invalid test name `{name}` | name a test with letters, digits and underscores, starting with a letter: ```test:adds_two_numbers |
+| `E0175` | error | `test:{name}` block is empty | a test needs at least one statement, or it proves nothing |
+| `E0176` | error | `test:{name}` is defined twice | two tests in one file cannot carry the same name: rename one, or move it to another file |
 | `E0180` | error | invalid type name `{n}` | a type name starts with a letter and holds letters, digits and underscores |
 | `E0181` | error | invalid interface name `{name}` | an interface name starts with a letter and holds letters, digits and underscores |
 | `E0182` | error | a ```types block holds `type Name = <type>;` and `interface Name {` declarations | a `types` block holds `type Name = <type>;` and `interface Name { ... }` declarations, and nothing else |

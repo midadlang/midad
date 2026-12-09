@@ -21,6 +21,7 @@ pub mod html;
 pub mod parse;
 pub mod project;
 pub mod runtime;
+pub mod testrun;
 pub mod sha256;
 pub mod value;
 pub mod yaml;

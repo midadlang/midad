@@ -8,6 +8,7 @@ what changed and what to do about it.
 
 ### Added
 
+- **`test` blocks and `midad test`.** A file can carry `test:NAME` blocks next to the code they are about, and `midad test <file.md|dir>` runs every one of them, in the file and in every file it imports, printing one line per test and exiting 1 when one failed. Each test gets a fresh runtime: the `exec` block does not run first, `persist:` is never written, and a `state` a test changes is back to its initial value before the next test starts, so the order the tests are written in cannot change what they prove. Two builtins exist for tests and nowhere else: `assert(condition)` and `assert_eq(got, expected)`, the second naming both sides when it fails; a program that calls either from `exec`, a function, a route or a command is still refused with `unknown function`. What to do: nothing. A file with no `test` block behaves exactly as before, `midad run` never runs one, and no backend compiles one. Not in yet: the checker does not type-check a test body, and there is no setup, teardown, filter or parallel run.
 - **A language server, `midad-lsp`, and the first thing it does is diagnose.**
   `crates/midad-lsp` speaks LSP over stdio: on `initialize` it advertises
   full-document sync and UTF-16 positions, on `didOpen` and `didChange` it checks
