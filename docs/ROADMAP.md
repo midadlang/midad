@@ -14,7 +14,11 @@ project owner sent after it.
 2. **Records.** A map with string keys is the only record type today. A `type`
    block, checked, compiled to a fixed layout. (A `types` fence exists; it does
    not give records a fixed native layout.)
-3. **`test` blocks and `midad test`**, so a library ships its tests with its code.
+3. **`test` blocks and `midad test`**: built, so a library ships its tests with
+   its code. A file carries `test:NAME` blocks, `midad test` runs them with
+   `assert`/`assert_eq`, and an import keeps the tests of the file it imports.
+   What is left: the checker does not type-check a test body, and there is no
+   setup, teardown, filter or parallel run.
 4. **Function values and closures**, for `map`/`filter` helpers and middleware.
 5. **Error values with a payload type** (`result<number, string>`); today
    `option` and `result` carry no payload type.

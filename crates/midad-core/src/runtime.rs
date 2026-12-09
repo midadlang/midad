@@ -377,6 +377,19 @@ impl<'a> Runtime<'a> {
         Ok(true)
     }
 
+    /// Run one `test` block's body, in a scope of its own.
+    ///
+    /// A test is a statement about the program, so it never runs the `exec`
+    /// block first and it never writes persisted state: what it changes stays
+    /// in this runtime, and `midad test` gives every test a new one.
+    pub fn run_test(&mut self, body: &'a [Stmt<'a>]) -> R<()> {
+        let mut scopes = vec![Scope::new()];
+        // A `return` in a test body ends that test, the way it ends a command:
+        // what it returns is the test's answer, and the answer is pass/fail.
+        self.block(body, &mut scopes)?;
+        Ok(())
+    }
+
     /// Dispatch an HTTP request to the first matching route.
     /// Turn the map a route (or a `before` block) returned into a response,
     /// flushing persisted state first: a handler that wrote state and then
@@ -2485,6 +2498,29 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                         }
                         _ => bad("second argument must be a string"),
                     },
+                }
+            }
+            // A test's two assertions. `midad test` runs them, and the checker
+            // learns the same two names through `testrun::test_builtin`, because
+            // a `test` body is the only place they are allowed: a program that
+            // calls one from `exec`, a function, a route or a command is refused
+            // with `unknown function` before it runs.
+            "assert" => {
+                need(1)?;
+                match &a[0] {
+                    Value::Bool(true) => Ok(Value::Null),
+                    Value::Bool(false) => rt(span, "assertion failed"),
+                    _ => bad("expected a boolean"),
+                }
+            }
+            "assert_eq" => {
+                need(2)?;
+                if a[0] == a[1] {
+                    Ok(Value::Null)
+                } else {
+                    // Both sides, because a test that fails without saying what
+                    // it got is a test someone has to debug.
+                    rt(span, format!("assert_eq failed: got {}, expected {}", a[0].display(), a[1].display()))
                 }
             }
             _ => rt(span, format!("unknown function `{name}`")),
