@@ -2498,19 +2498,33 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 need(0)?;
                 Ok(Value::Int(crate::clock::wall_ms()))
             }
-            // epoch milliseconds -> "YYYY-MM-DDTHH:MM:SS.mmmZ" in UTC
-            "time.iso" => {
-                need(1)?;
-                match &a[0] {
-                    Value::Int(ms) => Ok(Value::Str(iso_from_ms(*ms))),
-                    _ => bad("expected int (epoch milliseconds)"),
+            // epoch milliseconds -> "YYYY-MM-DDTHH:MM:SS.mmmZ" in UTC, or in the
+            // offset the caller names: `time.iso(ms, "+02:00")`. The second
+            // argument is a fixed offset, not a zone. No timezone database is
+            // bundled, so a name such as "Africa/Cairo" is refused rather than
+            // guessed at: a wrong offset is worse than a missing one.
+            "time.iso" | "time.date" => {
+                if !(1..=2).contains(&a.len()) {
+                    return rt(span, format!("`{name}` takes a millisecond count and an optional offset, got {} argument(s)", a.len()));
                 }
-            }
-            // epoch milliseconds -> "YYYY-MM-DD" in UTC
-            "time.date" => {
-                need(1)?;
+                let off = match a.get(1) {
+                    None => 0,
+                    Some(Value::Str(s)) => match offset_minutes(s) {
+                        Some(m) => m,
+                        None => {
+                            return rt(
+                                span,
+                                format!("`{name}`: an offset looks like \"+02:00\", \"-05:00\" or \"Z\", got \"{s}\""),
+                            )
+                        }
+                    },
+                    Some(_) => return bad("expected a string offset such as \"+02:00\""),
+                };
                 match &a[0] {
-                    Value::Int(ms) => Ok(Value::Str(iso_from_ms(*ms)[..10].to_string())),
+                    Value::Int(ms) => {
+                        let text = iso_from_ms_at(*ms, off);
+                        Ok(Value::Str(if name == "time.iso" { text } else { text[..10].to_string() }))
+                    }
                     _ => bad("expected int (epoch milliseconds)"),
                 }
             }
@@ -2885,12 +2899,50 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     era * 146_097 + doe as i64 - 719_468
 }
 
-fn iso_from_ms(ms: i64) -> String {
-    let days = ms.div_euclid(86_400_000);
-    let rem = ms.rem_euclid(86_400_000);
+/// `ms` rendered in the offset `off_min` minutes east of UTC. Zero still prints
+/// `Z`, so a program that passes "UTC" and one that passes no offset at all get
+/// the same string.
+fn iso_from_ms_at(ms: i64, off_min: i64) -> String {
+    let local = ms.saturating_add(off_min * 60_000);
+    let days = local.div_euclid(86_400_000);
+    let rem = local.rem_euclid(86_400_000);
     let (y, m, d) = civil_from_days(days);
     let (hh, mm, ss, mmm) = (rem / 3_600_000, (rem / 60_000) % 60, (rem / 1000) % 60, rem % 1000);
-    format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}.{mmm:03}Z")
+    let suffix = if off_min == 0 {
+        "Z".to_string()
+    } else {
+        let sign = if off_min < 0 { '-' } else { '+' };
+        let total = off_min.abs();
+        format!("{sign}{:02}:{:02}", total / 60, total % 60)
+    };
+    format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}.{mmm:03}{suffix}")
+}
+
+/// An offset a program names: `Z` or `UTC` for zero, otherwise `+HH:MM` or
+/// `-HH:MM`, at most 14 hours either way, which is as far as a real place goes.
+/// `None` for anything else so the caller can refuse it by name; a name such as
+/// "Europe/London" is `None` too, because there is no database here to resolve
+/// it against and a guess would be wrong half the year.
+fn offset_minutes(s: &str) -> Option<i64> {
+    let t = s.trim();
+    if t.eq_ignore_ascii_case("z") || t.eq_ignore_ascii_case("utc") {
+        return Some(0);
+    }
+    let b = t.as_bytes();
+    if b.len() != 6 || b[3] != b':' {
+        return None;
+    }
+    let sign = match b[0] {
+        b'+' => 1,
+        b'-' => -1,
+        _ => return None,
+    };
+    let hh: i64 = t[1..3].parse().ok()?;
+    let mm: i64 = t[4..6].parse().ok()?;
+    if mm > 59 || hh * 60 + mm > 14 * 60 {
+        return None;
+    }
+    Some(sign * (hh * 60 + mm))
 }
 
 /// Parse `YYYY-MM-DD`, `YYYY-MM-DDTHH:MM`, `...:SS`, optional `.mmm`, optional

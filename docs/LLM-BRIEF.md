@@ -250,8 +250,8 @@ is used as a number or a string.
 - `hex.decode(x: string) -> option` Hex as a string, or `None` when it is not valid hex.
 - `random.hex(x: number) -> string` Random bytes as hex: the argument is how many bytes.
 - `time.now() -> number` The current time in milliseconds since the epoch.
-- `time.iso(x: number) -> string` An ISO-8601 timestamp with milliseconds, in UTC.
-- `time.date(x: number) -> string` The date part, `YYYY-MM-DD`.
+- `time.iso(x: number, offset?: string) -> string` An ISO-8601 timestamp with milliseconds, in UTC or in the fixed offset you name (`"+02:00"`, `"-05:00"`, `"Z"`). A zone name such as `"Africa/Cairo"` is a runtime error: no zone database is bundled.
+- `time.date(x: number, offset?: string) -> string` The date part, `YYYY-MM-DD`, in UTC or in that offset.
 - `time.parse(x: string) -> option` A timestamp string as an option of milliseconds.
 - `time.add_days(x: number, y: number) -> number` A time in milliseconds moved by a number of days.
 - `fs.read(x: string) -> string` Reads a file as text and fails with a runtime error when it cannot. Needs `fs_read`.

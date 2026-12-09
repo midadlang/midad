@@ -203,8 +203,12 @@ pub fn builtin(name: &str) -> Option<(Vec<&'static [Type]>, Type)> {
         "hex.decode" => (vec![&[Str]], Opt),
         "random.hex" => (vec![&[Int]], Str),
         "time.now" => (vec![], Int),
-        "time.iso" => (vec![&[Int]], Str),
-        "time.date" => (vec![&[Int]], Str),
+        // `time.iso(ms)` and `time.iso(ms, "+02:00")` are the same builtin; the
+        // offset is optional and the arity check below accepts the short form.
+        // The table carries the full signature because `midad spec` prints it,
+        // and a reader of the spec should see that an offset can be named.
+        "time.iso" => (vec![&[Int], &[Str]], Str),
+        "time.date" => (vec![&[Int], &[Str]], Str),
         "time.parse" => (vec![&[Str]], Opt),
         "time.add_days" => (vec![&[Int], &[Int]], Int),
         "fs.read" => (vec![&[Str]], Str),
@@ -1496,10 +1500,14 @@ impl<'p, 'a> Ctx<'p, 'a> {
         let arity_ok = args.len() == params.len()
             || (name == "respond" && args.len() == 2 && params.len() == 3)
             // `html("page", {"notes": xs})` binds names for the template's holes
-            || (name == "html" && args.len() == 2 && params.len() == 1);
+            || (name == "html" && args.len() == 2 && params.len() == 1)
+            // `time.iso(ms, "+02:00")`: the offset is optional
+            || (matches!(name, "time.iso" | "time.date") && args.len() == 1 && params.len() == 2);
         if !arity_ok {
             let msg = if name == "html" {
                 format!("`html` takes a template name and an optional map of holes, got {} argument(s)", args.len())
+            } else if matches!(name, "time.iso" | "time.date") {
+                format!("`{name}` takes a millisecond count and an optional offset, got {} argument(s)", args.len())
             } else {
                 format!("`{name}` takes {} argument(s), got {}", params.len(), args.len())
             };

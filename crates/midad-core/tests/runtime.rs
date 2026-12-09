@@ -399,6 +399,36 @@ fn date_helpers_round_trip() {
 }
 
 #[test]
+fn an_offset_renders_a_local_time() {
+    // The offset is fixed, not a zone: it is the caller's arithmetic, stated
+    // once, and it is exact because nothing here has to know a rule set. Zero
+    // prints `Z`, so `time.iso(t, "UTC")` and `time.iso(t)` are one string.
+    let out = run(
+        "```exec\nconst t = 1767225600123;\nprint(time.iso(t, \"+02:00\"));\nprint(time.date(t, \"+02:00\"));\nprint(time.iso(t, \"-05:00\"));\nprint(time.date(t, \"-05:00\"));\nprint(time.iso(t, \"+05:45\"));\nprint(time.iso(t, \"UTC\"));\nprint(time.iso(t, \"+14:00\"));\nprint(time.iso(t, \"-00:30\"));\n```\n",
+        "",
+    );
+    assert_eq!(
+        out,
+        Ok("2026-01-01T02:00:00.123+02:00\n2026-01-01\n2025-12-31T19:00:00.123-05:00\n2025-12-31\n2026-01-01T05:45:00.123+05:45\n2026-01-01T00:00:00.123Z\n2026-01-01T14:00:00.123+14:00\n2025-12-31T23:30:00.123-00:30\n".to_string())
+    );
+}
+
+#[test]
+fn an_offset_that_is_not_one_is_refused_by_name() {
+    // A zone name would need the rules for that zone, and there is no database
+    // here, so it is refused with the string that was passed rather than
+    // treated as UTC: a wrong offset is worse than a missing one.
+    let err = run("```exec\nprint(time.iso(0, \"Africa/Cairo\"));\n```\n", "").expect_err("a zone name is not an offset");
+    assert!(err.contains("Africa/Cairo"), "the message names what was passed: {err}");
+    assert!(err.contains("+02:00"), "the message shows a shape that works: {err}");
+    assert!(run("```exec\nprint(time.date(0, \"+15:00\"));\n```\n", "").is_err(), "no real place is 15 hours from UTC");
+    // An offset that is a number rather than text is a type error, not a
+    // runtime one, so the checker names it before the program runs.
+    let (_p, d) = analyze("---\nmdx: \"0.1\"\nmodule: t\n---\n```exec\nprint(time.iso(0, 7200));\n```\n");
+    assert!(d.iter().any(|d| d.code == "E0230"), "a number is not an offset: {d:?}");
+}
+
+#[test]
 fn route_headers_wildcard_and_404() {
     let src = "---\nmdx: \"0.1\"\nmodule: t\npermissions:\n  listen: [\"127.0.0.1:1\"]\n---\n```route:GET /h\nreturn respond(200, {\"ok\": true}, {\"x-test\": \"1\", \"content-type\": \"application/json\"});\n```\n```route:GET /files/*\nreturn respond(200, {\"rest\": get(get(req, \"params\"), \"*\")});\n```\n```route:GET /whoami\nreturn respond(200, {\"ua\": get(get(req, \"headers\"), \"x-agent\")});\n```\n";
     let (prog, d) = analyze(src);

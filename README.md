@@ -223,7 +223,7 @@ the program: `int.parse(s)` and `float.parse(s)` return an option.
 
 The standard library covers strings, lists, maps, JSON (`json.parse` once, then
 `json.at` to walk it), dates (`time.now`, `time.iso`, `time.parse`,
-`time.add_days`, UTC), file and HTTP access, and HTTP serving with request and
+`time.add_days`, UTC with an optional fixed offset), file and HTTP access, and HTTP serving with request and
 response headers, static files and catch-all routes.
 
 A string can carry values: `"price {price:.2f}"` inserts `price` with two

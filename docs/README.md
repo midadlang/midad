@@ -24,6 +24,7 @@ do yet. When a page and the code disagree, the code wins and the page is a bug.
 | [NATIVE.md](NATIVE.md) | How a native binary is built and what it needs |
 | [DATABASE.md](DATABASE.md), [SQLITE.md](SQLITE.md) | The database layer: what exists and the design behind it |
 | [DEPENDENCIES.md](DEPENDENCIES.md) | What a dependency is without a registry, what `midad.lock` records, what `vendor --update` does and what `check` refuses |
+| [TIME.md](TIME.md) | Time, fixed offsets, and the decision on where zone rules come from |
 | [RESOURCES.md](RESOURCES.md) | `resource`, `par` and the gaps around them |
 | [FUZZING.md](FUZZING.md) | The fuzz harness: what it generates, what it does not cover, and the defects it has open |
 
