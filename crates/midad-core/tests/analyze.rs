@@ -195,6 +195,26 @@ fn type_declarations_are_recorded() {
 }
 
 #[test]
+fn interface_fields_may_end_with_a_comma() {
+    // A row is usually written with commas, the way a map literal is, and the
+    // separator used to be `;` only: `when: string,` parsed as the type
+    // `string,` and was reported as an unknown type.
+    let src = with(
+        "```types\ninterface branch {\n  when: string,\n  how: string,\n  rule: string\n}\n```\n```exec\nprint(\"x\");\n```\n",
+    );
+    let (prog, d) = analyze(&src);
+    assert!(d.is_empty(), "{d:?}");
+    let p = prog.expect("program");
+    let fields = match &p.type_decls[0].kind {
+        midad_core::ast::TypeDeclKind::Interface(f) => f.clone(),
+        other => panic!("expected an interface, got {other:?}"),
+    };
+    assert_eq!(fields.len(), 3, "{fields:?}");
+    assert_eq!(fields[0], ("when", midad_core::ast::Type::Str));
+    assert_eq!(fields[2], ("rule", midad_core::ast::Type::Str));
+}
+
+#[test]
 fn never_panics_on_garbage() {
     let mut seed: u64 = 0x9E3779B97F4A7C15;
     let alphabet: Vec<char> = "---\n`:=()[]{}\"\\+*/<>letsifndwhrk0123456789 .\u{0627}é".chars().collect();
