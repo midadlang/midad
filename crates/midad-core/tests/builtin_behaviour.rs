@@ -103,3 +103,54 @@ fn env_get_reads_a_granted_variable_and_returns_empty_for_a_missing_one() {
     .expect("env.get runs");
     assert_eq!(out, "true\n0\n");
 }
+
+/// `abs`, `min` and `max` keep the type they were given, and the language has no
+/// implicit numeric conversion, so a mixed call is refused instead of widened.
+/// A widening here would make `min(1, 2.0)` a float while `min(1, 2)` is an int,
+/// which is the kind of quiet type change a program finds out about later.
+#[test]
+fn min_and_max_refuse_an_int_with_a_float() {
+    for name in ["min", "max"] {
+        let err = run(
+            &format!("```exec\nprint(str({name}(1, 2.0)));\n```\n"),
+            "",
+        )
+        .expect_err("mixed call is refused");
+        assert!(
+            err.contains("needs two ints or two floats"),
+            "{name}: {err}"
+        );
+    }
+}
+
+/// The three rounding calls answer a whole number or nothing: a value that is
+/// not finite, or one outside the i64 range, is refused with the words `int`
+/// uses rather than wrapped into a plausible-looking id or amount.
+#[test]
+fn rounding_refuses_a_value_it_cannot_make_whole() {
+    let err = run(
+        "```exec\nlet big = float(\"inf\");\nprint(str(round(big)));\n```\n",
+        "",
+    )
+    .expect_err("inf has no whole value");
+    assert!(err.contains("`round`: cannot convert to int"), "{err}");
+
+    let err = run(
+        "```exec\nprint(str(floor(9300000000000000000.0)));\n```\n",
+        "",
+    )
+    .expect_err("out of range");
+    assert!(err.contains("`floor`: out of range"), "{err}");
+}
+
+/// Rounding a whole number answers it unchanged, so a program that rounds a
+/// value that may or may not have a fraction needs no branch.
+#[test]
+fn rounding_an_int_answers_the_same_int() {
+    let out = run(
+        "```exec\nprint(str(round(7)));\nprint(str(floor(7)));\nprint(str(ceil(7)));\n```\n",
+        "",
+    )
+    .expect("rounds an int");
+    assert_eq!(out, "7\n7\n7\n");
+}

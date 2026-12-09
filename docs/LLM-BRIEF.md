@@ -186,6 +186,12 @@ is used as a number or a string.
 - `int_or(x: string, y: number) -> number` A number from a string, or the fallback when it cannot be parsed.
 - `float_or(x: string, y: float|number) -> float` A float from a string, or the fallback.
 - `float(x: number|float|string) -> float` A float from a number, a float or a numeric string.
+- `abs(x: number|float) -> any` The value without its sign, of the type it was given.
+- `min(x: number|float, y: number|float) -> any` The smaller of two numbers of one type; an int with a float is refused.
+- `max(x: number|float, y: number|float) -> any` The larger of two numbers of one type; an int with a float is refused.
+- `round(x: number|float) -> number` The nearest whole number, halves away from zero, as a number.
+- `floor(x: number|float) -> number` The nearest whole number at or below, as a number.
+- `ceil(x: number|float) -> number` The nearest whole number at or above, as a number.
 - `print(x: number|float|string|boolean|list|map|option|result|any) -> void` Writes a value and a newline to standard output.
 - `push(x: list, y: number|float|string|boolean|list|map|option|result|any) -> void` Adds one element to the end of the list, in place; the call answers nothing.
 - `at(x: list, y: number) -> any` The element at an index, as `any`. A bad index is a runtime error.
