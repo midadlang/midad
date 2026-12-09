@@ -60,9 +60,11 @@ fn wait_ready(addr: SocketAddr, within: Duration) -> bool {
     false
 }
 
-/// Long enough to pass 50,000,000 steps and to run past two seconds in the
-/// interpreter, short enough to finish in a few seconds with a raised budget.
-const SLOW: u64 = 8_000_000;
+/// Long enough to pass the default 50,000,000 steps whatever the profile:
+/// a release build runs these iterations well inside two seconds, so the
+/// length has to be chosen against the step budget, not the clock. With the
+/// budget raised to 60 s (1,500,000,000 steps) it finishes either way.
+const SLOW: u64 = 20_000_000;
 
 fn program() -> String {
     format!(
@@ -106,21 +108,23 @@ fn get(addr: SocketAddr, path: &str, wait: Duration) -> String {
     out
 }
 
-/// The default is unchanged: a handler that spends more than two seconds is
-/// stopped, and the answer says why.
+/// The default is unchanged: a handler this long is stopped, and the answer
+/// says which budget ran out. Which one that is depends on the build: a debug
+/// build reaches the two seconds first, a release build runs the same loop fast
+/// enough to hit the 50,000,000 steps first, and both are the default working.
 #[test]
 fn the_default_budget_still_stops_a_slow_handler() {
     let (_g, addr) = start("default", &[], None);
     let out = get(addr, "/slow", Duration::from_secs(20));
     assert!(out.starts_with("HTTP/1.1 500"), "{out}");
-    assert!(out.contains("time budget exhausted"), "{out}");
+    assert!(out.contains("budget exhausted"), "{out}");
 }
 
 /// The flag raises the clock, and the steps go up with it: the same handler
 /// finishes and answers with the value it computed.
 #[test]
 fn the_flag_lets_the_same_handler_finish() {
-    let (_g, addr) = start("flag", &["--request-budget", "20000"], None);
+    let (_g, addr) = start("flag", &["--request-budget", "60000"], None);
     let out = get(addr, "/slow", Duration::from_secs(60));
     assert!(out.starts_with("HTTP/1.1 200"), "{out}");
     let sum = SLOW * (SLOW - 1) / 2;
@@ -131,7 +135,7 @@ fn the_flag_lets_the_same_handler_finish() {
 /// needs: the budget belongs to the program, not to the command someone typed.
 #[test]
 fn the_manifest_key_raises_it_without_a_flag() {
-    let (_g, addr) = start("manifest", &[], Some("[project]\nentry = \"main.md\"\n\n[serve]\nrequest_budget_ms = 20000\n"));
+    let (_g, addr) = start("manifest", &[], Some("[project]\nentry = \"main.md\"\n\n[serve]\nrequest_budget_ms = 60000\n"));
     let out = get(addr, "/slow", Duration::from_secs(60));
     assert!(out.starts_with("HTTP/1.1 200"), "{out}");
     let sum = SLOW * (SLOW - 1) / 2;
