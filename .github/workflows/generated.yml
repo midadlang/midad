@@ -85,8 +85,14 @@ jobs:
             for open in $(gh pr list --repo "$REPO" --head "$old" --state open --json number --jq '.[].number'); do
               gh pr close "$open" --repo "$REPO" --delete-branch
             done
-            git push -q origin --delete "$old" \
-              || echo "::warning title=an old generated branch stayed::could not delete $old"
+            # `gh pr close --delete-branch` above already deletes the branch, so
+            # this push is only for an old branch whose pull request was closed
+            # earlier. Asking first keeps a deletion that worked from being
+            # reported as a failure with "remote ref does not exist".
+            if git ls-remote --heads origin "refs/heads/$old" | grep -q .; then
+              git push -q origin --delete "$old" \
+                || echo "::warning title=an old generated branch stayed::could not delete $old"
+            fi
           done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -177,12 +183,45 @@ jobs:
 
           # Merge only the commit this job dispatched. If the pull request moved,
           # the checks that just passed are not the checks that would land, so stop.
-          pr_head=$(gh pr view "$branch" --repo "$REPO" --json headRefOid --jq .headRefOid)
-          if [ "$pr_head" != "$head_sha" ]; then
-            echo "::error title=the pull request moved::the pull request head is $pr_head but ci passed on $head_sha; not merging"
+          #
+          # A green check on the commit is not the same as a mergeable pull
+          # request. GitHub evaluates the ruleset against its own cached view of
+          # the head commit, and that view can still be seconds behind the last
+          # check. The first run of this step merged within a second of the
+          # final check turning green and was refused with
+          #   Repository rule violations found
+          #   2 of 2 required status checks are expected.
+          # on a commit whose checks had all passed. So wait for the pull request
+          # itself to report CLEAN, then merge, and retry the merge if the answer
+          # comes back stale anyway. The head is re-read every time: a pull
+          # request that moved is not merged, whatever its state says.
+          state=""
+          for _ in $(seq 1 30); do
+            pr_head=$(gh pr view "$branch" --repo "$REPO" --json headRefOid --jq .headRefOid)
+            if [ "$pr_head" != "$head_sha" ]; then
+              echo "::error title=the pull request moved::the pull request head is $pr_head but ci passed on $head_sha; not merging"
+              exit 1
+            fi
+            state=$(gh pr view "$branch" --repo "$REPO" --json mergeStateStatus --jq .mergeStateStatus)
+            if [ "$state" = "CLEAN" ]; then break; fi
+            sleep 5
+          done
+          if [ "$state" != "CLEAN" ]; then
+            echo "::error title=the generated pull request never became mergeable::ci passed on $head_sha but the pull request reported '$state' 150 seconds later, so nothing was merged and it is still open"
             exit 1
           fi
 
-          echo "ci run $run_id passed on $head_sha; merging the pull request"
-          gh pr merge --repo "$REPO" --squash --delete-branch "$branch" \
-            || { echo "::error title=the generated pull request could not be merged::ci passed on $head_sha but gh pr merge failed; the pull request is still open"; exit 1; }
+          echo "ci run $run_id passed on $head_sha and the pull request is clean; merging it"
+          merged=0
+          for attempt in 1 2 3; do
+            if gh pr merge --repo "$REPO" --squash --delete-branch "$branch"; then
+              merged=1
+              break
+            fi
+            echo "merge attempt $attempt was refused; re-reading the pull request and trying again"
+            sleep 10
+          done
+          if [ "$merged" != 1 ]; then
+            echo "::error title=the generated pull request could not be merged::ci passed on $head_sha and the pull request reported clean, but gh pr merge was refused three times; the pull request is still open"
+            exit 1
+          fi
