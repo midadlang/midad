@@ -75,6 +75,15 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      - name: the workflows parse as shell
+        # A `run:` script is the one thing here that nothing type-checks. A
+        # missing `fi` is not caught by cargo, clippy or the docs tests; it is
+        # caught by GitHub when the job starts, on a commit that is otherwise
+        # fine, and a job that never starts looks like one that never fired.
+        # This parses every script without running it, and it sits first
+        # because it costs a fraction of a second and should fail before the
+        # build spends ten minutes on a commit whose workflow cannot run.
+        run: ./scripts/check-workflow-shell.py
       - name: clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: runtime archive
