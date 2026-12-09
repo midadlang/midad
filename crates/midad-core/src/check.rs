@@ -578,7 +578,7 @@ pub fn check<'a>(prog: &Program<'a>) -> Vec<Diagnostic> {
         // that would be wrong.
         if n.lib.is_empty() {
             for (i, t) in n.params.iter().enumerate() {
-                if !crosses(*t) {
+                if !crosses(t.clone()) {
                     cx.diags.push(
                         Diagnostic::new(
                             "E0306",
@@ -590,7 +590,7 @@ pub fn check<'a>(prog: &Program<'a>) -> Vec<Diagnostic> {
                     );
                 }
             }
-            if n.ret != Type::Void && !crosses(n.ret) {
+            if n.ret != Type::Void && !crosses(n.ret.clone()) {
                 cx.diags.push(
                     Diagnostic::new(
                         "E0306",
@@ -1326,12 +1326,17 @@ impl<'p, 'a> Ctx<'p, 'a> {
         };
         self.stmt_pos = stmt_pos;
         // A typed collection answers its element type: `at(xs, 0)` on a
-        // `list<number>` is a number, and `get(m, k)` on a `map<string, number>`
-        // is a number. A bare `list` is `list<any>`, so nothing that compiles
-        // today changes meaning.
+        // `list<number>` is a number, and `keys(m)` on a `map<string, number>`
+        // is a `list<string>`. A bare `list` is `list<any>`, so nothing that
+        // compiles today changes meaning.
+        //
+        // `get` is deliberately not here. It answers an option at runtime, and
+        // `Opt` carries no payload type, so the most the checker could say is
+        // `option`, which would refuse the programs that read its result as a
+        // value today. It stays `any` until the option type can name what it
+        // holds.
         let ret = match (name, arg_types.first()) {
             ("at", Some(Some(ListOf(t)))) => (**t).clone(),
-            ("get", Some(Some(MapOf(_, v)))) => (**v).clone(),
             ("keys", Some(Some(MapOf(k, _)))) => ListOf(k.clone()),
             _ => ret,
         };

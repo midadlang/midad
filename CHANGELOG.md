@@ -76,10 +76,14 @@ what changed and what to do about it.
 - **`ends_with(s, suffix)` and `lines(s)`.** `ends_with` answers the suffix question `starts_with` answers for prefixes, without the length guard the workaround needed. `lines` takes the `\r` off a CRLF line and drops the empty last line a file that ends in a newline produces, and changes nothing else, so a blank line in the middle of a file stays a line. Both run on every backend and are checked by the same type rules as `starts_with` and `split`. What to do: nothing; call them. [What changed](https://midad.dev/changelog/the-other-halves-of-starts-with-and-split/)
 - **Typed collections: `list<T>` and `map<K, V>`.** The element type is written
   in the annotation, `at(xs, i)` answers the element type rather than `any`,
-  `get(m, k)` answers the value type, a list literal takes the type its elements
+  `keys(m)` answers a `list` of the key type, `push` and `set_at` refuse a value
+  of the wrong type at the argument, a list literal takes the type its elements
   agree on, and assigning a `list<string>` where a `list<number>` is expected is
   a static error that names both sides. A bare `list` or `map` still means
   `list<any>` / `map<any, any>`, so nothing that compiles today stops compiling.
+  `get` keeps answering `any`: it answers an option at runtime and the option
+  type carries no payload yet, so the checker has nothing narrower to say about
+  its result.
 
 ## 0.7.0 - 2026-12-08
 
