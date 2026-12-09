@@ -25,6 +25,7 @@ do yet. When a page and the code disagree, the code wins and the page is a bug.
 | [DATABASE.md](DATABASE.md), [SQLITE.md](SQLITE.md) | The database layer: what exists and the design behind it |
 | [DEPENDENCIES.md](DEPENDENCIES.md) | What a dependency is without a registry, what `midad.lock` records, what `vendor --update` does and what `check` refuses |
 | [RESOURCES.md](RESOURCES.md) | `resource`, `par` and the gaps around them |
+| [FUZZING.md](FUZZING.md) | The fuzz harness: what it generates, what it does not cover, and the defects it has open |
 
 `midad spec` prints the same language surface from the binary, and
 `midad explain CODE` prints one diagnostic with its fix.

@@ -85,6 +85,12 @@ what changed and what to do about it.
   type carries no payload yet, so the checker has nothing narrower to say about
   its result.
 
+### Fixed
+
+- An `html:NAME` template nests at most 64 levels. Indentation is the nesting and the template compiler recurses once per level, so a template nested deep enough took the process down instead of answering: about 1,644 levels overflowed an 8 MiB stack in the parse stage (407 on 2 MiB, 8,583 in a release build), which is the first thing `midad check` does with the file, and `project::load` reached the same recursion. Past the cap it is a diagnostic naming the line and the cap, the same shape as the expression cap (256) and the block cap (64). Found by the fuzz harness in this release; `crates/midad-core/tests/template_depth.rs` holds a case at the cap and one past it.
+- `cargo run --manifest-path fuzz/Cargo.toml -- run --seconds 60` fuzzes the parser, the checker, the formatter, the project loader and the interpreter with generated programs, and reports a panic, a hang or a signal with the smallest input that still reproduces it. The generator is structure-aware: frontmatter, blocks, statements and expressions are built from the grammar, so most cases reach the checker and the interpreter instead of dying in the parser. CI runs 2,000 cases on every pull request inside a thirty-minute job and 8,000 cases nightly, and a case's hang budget grows with its source size up to twenty seconds, so a big healthy program is not reported as a hang. Its first run found one crash, a missing depth cap, which is fixed below, and one checker defect, which is not a crash and is recorded in `docs/FUZZING.md`. The compiled backends are a stage of their own (`--stages parse,check,jit,native`): the same programs go through Cranelift and through the C backend as a real executable, which is run with a budget. A finding there is a signal or a hang from the generated binary; a program a backend refuses is not. An `extern "C"` program that calls a symbol nothing defines must fail at the link step, and Cranelift's refusal of an extern program is excused only when it names the C backend. A tenth of the generated programs are an `extern "C"` family over the types a C signature takes, including the shapes the checker must refuse.
+
+
 ## 0.7.0 - 2026-12-08
 
 Two changes to what a string means, and one new builtin behind them.
