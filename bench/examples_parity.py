@@ -12,7 +12,7 @@ did. `--check` exits non-zero on any mismatch, which is what CI runs.
     python3 bench/examples_parity.py            # run, write the report
     python3 bench/examples_parity.py --check    # run, write, fail on mismatch
 """
-import json, os, subprocess, sys, tempfile
+import json, os, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "target", "release", "midad")
@@ -71,6 +71,28 @@ def manifest_entry(path):
     return None
 
 
+def documented_refusal(error, backend, interpreter_exit, server):
+    """The backend a refusal tells the reader to use, or None.
+
+    Fail-closed, because the alternative is a rule that reads "refused equals
+    fine" and quietly excuses a real build failure. All four must hold: the
+    program ran under the interpreter, so the source itself is not broken; it
+    is not a server example; the message says which backend to use instead; and
+    that backend is a different one from the one that refused. Anything else
+    stays a miss.
+
+    The full error text is what this reads, never the truncated copy stored in
+    the report: a message can grow a prefix and push the backend name past the
+    cut, which would silently turn a refusal into a miss.
+    """
+    if server or interpreter_exit != 0:
+        return None
+    named = re.search(r"--backend\s+([a-z]+)", error)
+    if not named or named.group(1) == backend:
+        return None
+    return named.group(1)
+
+
 def main():
     check = "--check" in sys.argv
     if not os.path.exists(BIN):
@@ -95,8 +117,16 @@ def main():
             b = subprocess.run([BIN, "build", "--native-all", "--backend", backend, path, "-o", exe],
                                capture_output=True, text=True, cwd=ROOT)
             if b.returncode != 0 or not os.path.exists(exe):
-                row[backend] = {"built": False,
-                                "error": (b.stderr or b.stdout).strip()[:200]}
+                full = (b.stderr or b.stdout).strip()
+                row[backend] = {"built": False, "error": full[:200]}
+                # A backend that refuses this program by name, and says which
+                # backend to use instead, is not a failure to build: it is the
+                # documented answer for a program that backend cannot carry.
+                # The row still does not match all three paths, and the report
+                # names it, so the count on the landing page stays measured.
+                named = documented_refusal(full, backend, rc, server)
+                if named:
+                    row.setdefault("refused_by", {})[backend] = named
                 if refusal and os.path.exists(exe):
                     ok = agree = False   # a refused file must leave no binary
                 ok = False
@@ -125,12 +155,19 @@ def main():
     buildable = [r["example"] for r in rows if r["kind"] == "program"]
     servers = [r["example"] for r in rows if r["kind"] == "server"]
     refusals = [r["example"] for r in rows if r["kind"] == "refusal"]
+    refused_one = {r["example"]: r["refused_by"] for r in rows if r.get("refused_by")}
     report = {"examples": len(rows), "buildable": len(buildable), "covered": len(covered),
               "servers_interpreter_only": servers, "refusals_expected": refusals,
+              "refused_by_one_backend": refused_one,
               "mismatched": bad, "rows": rows}
     open(OUT, "w", encoding="utf-8").write(json.dumps(report, indent=2) + "\n")
     print("%d of %d buildable examples agree on the interpreter and both native backends"
           % (len(covered), len(buildable)))
+    if refused_one:
+        print("  %d refused by one backend by name, built and agreed on the others: %s"
+              % (len(refused_one), ", ".join(
+                  "%s (%s)" % (k, ", ".join("%s -> %s" % (b, n) for b, n in sorted(v.items())))
+                  for k, v in sorted(refused_one.items()))))
     print("  excluded: %d server examples are interpreter-only by design (%s); "
           "%d refusal example must not run anywhere (%s)"
           % (len(servers), ", ".join(servers) or "none",

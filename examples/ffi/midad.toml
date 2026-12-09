@@ -1,0 +1,13 @@
+# A midad project that calls C and C++.
+#
+# `[native] sources` is the whole contract: the files listed here are compiled
+# (.c with `cc`, .cpp with `c++`) and linked into the program, so an
+# `extern "C" fn` declared in the .md file resolves. Both execution paths use
+# the same list: `midad build --native-all` links the objects into the
+# executable, and `midad run` builds them into a shared object and loads it.
+[project]
+name = "ffi"
+entry = "main.md"
+
+[native]
+sources = ["native/adder.c", "native/scale.cpp"]

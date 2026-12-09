@@ -24,6 +24,7 @@ what changed and what to do about it.
   new rule and none of them disagreed with itself.
 
 ### Added
+- **A project can build C and C++ sources and link them into the program.** `[native]` in `midad.toml` lists `sources` (a `.c` file is compiled with `cc`, a `.cc`/`.cpp`/`.cxx`/`.c++` file with `c++`), `include`, `libs`, `cflags`, `cxxflags` and `ldflags`, and `midad build --native-all --backend c` compiles them and links the objects into the executable it produces, so an `extern "C" fn` declaration resolves. `midad run` builds the same objects into a shared object and loads it, which is what puts the project's own symbol where the interpreter's lookup finds it. A C++ definition has to be `extern "C"`: one that is not fails at link with the file and line that defines it rather than a linker dump, and a symbol the program declares that nothing defines names the `.md` file that declared it. A machine with no compiler is told which package to install. Objects are cached outside the project, so the interpreted path compiles a source once. See [docs/FFI.md](docs/FFI.md) and [examples/ffi](examples/ffi/). [What changed](https://midad.dev/changelog/ffi-builds-c-and-cpp/)
 
 - **A served program can say how long one request may take.**
   `--request-budget <ms>` on `midad run`, or `request_budget_ms` under `[serve]`

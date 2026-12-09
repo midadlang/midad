@@ -51,6 +51,7 @@ what changed and what to do about it.
   parameter list and a misused transaction through all three backends and
   compares the output; `docs/DATABASE.md` and `docs/BUILTIN-SUPPORT.md` say what
   each backend answers.
+- A project can build C and C++ sources and link them into the program. `[native]` in `midad.toml` lists `sources`, `include`, `libs`, `cflags`, `cxxflags` and `ldflags`: the `.c` files are compiled with `cc`, the `.cc`/`.cpp`/`.cxx`/`.c++` files with `c++`, and the objects are linked into the executable a native build produces, so an `extern "C" fn` declaration resolves. `midad run` builds the same objects into a shared object and loads it, so the interpreted path finds the project's own symbol too. A C++ definition has to be `extern "C"`; one that is not fails at link naming the file and line that defines it, and a declared symbol nothing defines names the `.md` file that declared it. A machine with no compiler is told which package to install. What to do: nothing for a project with no `[native]` section, which builds exactly as before. [What changed](https://midad.dev/changelog/ffi-builds-c-and-cpp/)
 
 ## 0.1.1 - 2026-12-04
 

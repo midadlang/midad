@@ -247,6 +247,6 @@ mod expr;
 mod stmt;
 
 pub use build::{
-    build_library_c, build_program_c, build_program_c_flags, build_program_c_with, emit_library_c,
-    emit_program_c, route_symbol,
+    build_library_c, build_program_c, build_program_c_flags, build_program_c_native,
+    build_program_c_project, build_program_c_with, emit_library_c, emit_program_c, route_symbol,
 };

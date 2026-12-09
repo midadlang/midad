@@ -46,6 +46,7 @@ use cranelift_module::{FuncId, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 
 pub mod c_backend;
+pub mod native_sources;
 
 use midad_core::ast::{HtmlTemplate, IfLetPat, BinOp, Expr, ExprKind, FunctionBlock, Program, Stmt, Type, UnOp};
 

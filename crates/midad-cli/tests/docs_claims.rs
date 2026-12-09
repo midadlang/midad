@@ -438,10 +438,48 @@ fn the_landing_page_states_what_the_parity_report_measures() {
     let buildable = report["buildable"]
         .as_u64()
         .expect("the report counts the examples that build");
+    // A program a backend refuses by name, saying which backend to use, is the
+    // documented answer rather than a build that went wrong: it is counted as
+    // buildable and not as covered, so the two numbers differ by exactly the
+    // programs the report names in `refused_by_one_backend`.
+    let refused = report["refused_by_one_backend"]
+        .as_object()
+        .expect("the report names the programs a backend refuses by name")
+        .len() as u64;
     assert_eq!(
-        buildable, covered,
-        "the parity report built {buildable} examples and covered {covered}"
+        buildable,
+        covered + refused,
+        "the parity report built {buildable} examples, covered {covered} on every backend, and refuses {refused} on one backend by name"
     );
+    // Fail closed. An exclusion is the documented kind only when the program
+    // runs under the interpreter and the backend that did not build it names a
+    // different backend to use. A row excused any other way would let a real
+    // build failure leave the denominator without anyone seeing it.
+    let rows = report["rows"].as_array().expect("the report has rows");
+    for (name, backends) in report["refused_by_one_backend"]
+        .as_object()
+        .expect("checked above")
+    {
+        let row = rows
+            .iter()
+            .find(|r| r["example"].as_str() == Some(name.as_str()))
+            .unwrap_or_else(|| panic!("the report has no row for {name}"));
+        assert_eq!(
+            row["interpreter"]["exit"].as_i64(),
+            Some(0),
+            "{name} is excused as a by-design refusal, but it does not run under the interpreter"
+        );
+        for (backend, names) in backends
+            .as_object()
+            .expect("the refused backends map to the backend they name")
+        {
+            let named = names.as_str().unwrap_or("");
+            assert!(
+                !named.is_empty() && named != backend,
+                "{name} is excused because {backend} refused it, but {backend} names {named:?} instead of another backend"
+            );
+        }
+    }
     let mismatched = report["mismatched"]
         .as_array()
         .expect("the report lists mismatches");
