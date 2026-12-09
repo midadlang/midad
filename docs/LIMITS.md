@@ -376,18 +376,19 @@ instead of only where its data happens to be in scope. What they do not have:
 ## Not built at all
 
 - WebAssembly target, JS target, mobile targets.
-- A language server: nothing in an editor diagnoses, completes or hovers.
-  `editors/vscode` does ship a TextMate grammar, a language configuration and the
-  `package.json` that loads them, which is syntax colouring and nothing more;
-  [copy that folder](../editors/vscode/README.md) into VS Code's extensions
-  directory to use it, and the same grammar is what Sublime Text, TextMate, Zed
-  and anything built on `syntect` read. It is not published to the marketplace.
-- **Nothing carries a diagnostic into an editor.** `midad check --json` answers
-  one object per diagnostic with its code, file, line, column, end position,
-  severity, message and fix, so the shape an editor needs is already there; what
-  is missing is the way to get it into one. There is no server to subscribe to
-  and no LSP endpoint, so an integration has to run `midad check` and read
-  stdout.
+- **Completion, hover, code actions and formatting in an editor.** A language
+  server exists and does one of the four: `crates/midad-lsp` publishes the
+  checker's diagnostics for the file being edited over LSP on stdio
+  ([EDITORS.md](EDITORS.md)). It advertises nothing else, so an editor colours a
+  program with the grammar in `editors/vscode` and underlines what the checker
+  refuses; formatting is `midad fmt` from the command line. The grammar is not
+  published to the marketplace, and this repository ships no VS Code client for
+  the server, so VS Code shows nothing until that client is built.
+- **A diagnostic an editor can repair itself.** `midad check --json` answers one
+  object per diagnostic with its code, file, line, column, end position,
+  severity, message and fix. The language server publishes the code, the range,
+  the severity and the message and leaves the fix out, so the shortest repair is
+  in `midad check` and in `midad explain CODE`, not in the editor.
 - A formatter beyond `midad fmt`.
 - Incremental builds; every `--native-all` build calls `cc` on the whole program.
 

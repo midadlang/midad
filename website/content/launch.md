@@ -128,9 +128,9 @@ including the rows where midad is ahead and the rows where it is behind.
 cargo install midad
 ```
 
-Or take a prebuilt binary for Linux (x86-64, arm64) or macOS (Apple silicon,
-Intel) from the [latest release](https://github.com/midadlang/midad/releases/latest);
-each archive has a `.sha256` next to it. There is also a Homebrew tap and a
+Or take a prebuilt binary for {{platforms}} from the [latest
+release](https://github.com/midadlang/midad/releases/latest); each archive has a
+`.sha256` next to it.{{platforms_gap}} There is also a Homebrew tap and a
 build-from-source path on the
 [install page](https://midad.dev/docs/getting-started/install/).
 

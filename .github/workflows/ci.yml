@@ -31,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$BASE" ]; then
-            echo "Not a pull request, so there is no diff to weigh: running the macOS job."
+            echo "Not a pull request, so there is no diff to weigh: running the jobs that need code."
             echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -259,6 +259,12 @@ jobs:
   # release-only path shows up. It is its own job because it is slow: the whole
   # suite built for release, which no sandbox with a command cap can finish.
   test-release:
+    needs: [changes]
+    # A docs-only change cannot alter a release binary, so the release build is
+    # skipped for it. Nothing requires this job as a status check (the ruleset on
+    # main requires macos-gate and test), so a skip leaves nothing expected; the
+    # job exists to catch a release-only break, and only a code change can cause one.
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
