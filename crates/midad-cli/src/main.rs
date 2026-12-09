@@ -1375,9 +1375,22 @@ fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdRep
             Ok(n) => n,
             Err(e) => return bail(rep, format!("{e}"), None, 1),
         };
-        // The symbols the program declares `extern`, so a link that cannot
-        // find one names the file that asked for it.
-        let declared = native_ffi::declared_symbols(sources);
+        // The symbols the program declares `extern`, taken from the
+        // declarations the checker holds: the C symbol each one names, and the
+        // file its own span lands in, so a link that cannot find a symbol names
+        // the declaration that asked for it. Nothing is read back out of the
+        // source text.
+        let declared: Vec<(String, String)> = {
+            let mut out: Vec<(String, String)> = Vec::new();
+            for n in prog.natives.iter().filter(|n| n.lib.is_empty()) {
+                if out.iter().any(|(s, _)| s == n.symbol) {
+                    continue;
+                }
+                let file = sources.files[sources.locate(n.span.start)].path.display().to_string();
+                out.push((n.symbol.to_string(), file));
+            }
+            out
+        };
         let backend = flags
             .iter()
             .position(|f| f == "--backend")

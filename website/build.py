@@ -335,6 +335,7 @@ NAV = [
         ("getting-started/install.md", "Install"),
         ("getting-started/first-program.md", "Your first program"),
         ("playground.md", "Playground"),
+        ("demo.md", "Watch it run"),
         ("getting-started/project.md", "A project"),
         ("tutorial/index.md", "Build a real program"),
         ("getting-started/deployment.md", "Deploying a site"),

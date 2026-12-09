@@ -861,7 +861,7 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 Instr::CallInPlace { call, argc, slot } => {
                     let name = p.calls[call as usize];
                     let rest = stack.split_off(stack.len().saturating_sub(argc as usize - 1));
-                    let want_list = matches!(name, "push" | "set_at" | "remove_at" | "sort" | "sort_by");
+                    let want_list = crate::check::in_place_kind(name) == Some(true);
                     let fits = matches!((want_list, &slots[slot as usize]), (true, Value::List(_)) | (false, Value::Map(_)));
                     let mut vals = Vec::with_capacity(rest.len() + 1);
                     if fits {
@@ -1269,7 +1269,7 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 // push/put O(n) and any loop building a collection O(n^2).
                 if let (Some(first), Some(fname)) = (args.first(), Some(*name)) {
                     if let ExprKind::Ident(vn) = first.kind {
-                        let want_list = matches!(fname, "push" | "set_at" | "remove_at" | "sort" | "sort_by");
+                        let want_list = crate::check::in_place_kind(fname) == Some(true);
                         // `put` and `del` used to take this path too, mutating the
                         // map in its slot. Since 2026-12-08 a map value is copied
                         // on put and on del, so the answer is a new map and the
@@ -2337,6 +2337,72 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                     Value::Str(s) => Ok(Value::List(Arc::new(
                         s.lines().map(|l| Value::Str(l.to_string())).collect(),
                     ))),
+                    _ => bad("expected (string)"),
+                }
+            }
+            // Percent-encoding for a query string or a path segment: the
+            // unreserved set passes through and every other byte of the UTF-8
+            // form becomes `%XX`, uppercase. `url_decode` is the inverse and
+            // reads `+` as a space, which is what a query string means by it.
+            "url_encode" => {
+                need(1)?;
+                match &a[0] {
+                    Value::Str(s) => {
+                        let mut out = String::with_capacity(s.len());
+                        for b in s.as_bytes() {
+                            match b {
+                                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.'
+                                | b'~' => out.push(*b as char),
+                                _ => out.push_str(&format!("%{b:02X}")),
+                            }
+                        }
+                        Ok(Value::Str(out))
+                    }
+                    _ => bad("expected (string)"),
+                }
+            }
+            "url_decode" => {
+                need(1)?;
+                match &a[0] {
+                    Value::Str(s) => {
+                        let bytes = s.as_bytes();
+                        let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+                        let mut i = 0;
+                        while i < bytes.len() {
+                            match bytes[i] {
+                                b'%' => {
+                                    if i + 2 >= bytes.len() {
+                                        return rt(span, "`url_decode`: a `%` needs two hex digits");
+                                    }
+                                    let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+                                    match u8::from_str_radix(hex, 16) {
+                                        Ok(v) => {
+                                            out.push(v);
+                                            i += 3;
+                                        }
+                                        Err(_) => {
+                                            return rt(
+                                                span,
+                                                "`url_decode`: a `%` needs two hex digits",
+                                            )
+                                        }
+                                    }
+                                }
+                                b'+' => {
+                                    out.push(b' ');
+                                    i += 1;
+                                }
+                                c => {
+                                    out.push(c);
+                                    i += 1;
+                                }
+                            }
+                        }
+                        match String::from_utf8(out) {
+                            Ok(v) => Ok(Value::Str(v)),
+                            Err(_) => rt(span, "`url_decode`: the escapes are not valid UTF-8"),
+                        }
+                    }
                     _ => bad("expected (string)"),
                 }
             }

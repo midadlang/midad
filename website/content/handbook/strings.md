@@ -78,6 +78,29 @@ pattern, because the language has no regular expressions. `chars` gives you the
 string as a list of one-character strings, which is how you walk text when you
 need to build something new rather than slice it.
 
+## Encoding for a URL
+
+````exec
+let q = url_encode("green tea & honey");
+print(q);
+print(url_decode(q));
+print(url_decode("a+b%20c"));
+````
+
+```output
+green%20tea%20%26%20honey
+green tea & honey
+a b c
+```
+
+`url_encode` leaves the unreserved set (`A-Z`, `a-z`, `0-9`, `-`, `_`, `.`, `~`)
+alone and writes every other byte of the UTF-8 form as `%XX`, uppercase, so a
+query string built by hand means what it says:
+`"/food?q=" + url_encode(term)`. `url_decode` is the inverse, and it reads `+`
+as a space because that is what a query string means by it. A `%` without two
+hex digits, or a run of escapes that is not valid UTF-8, stops the program
+rather than answering something else.
+
 ## Text into numbers, numbers into text
 
 ````exec

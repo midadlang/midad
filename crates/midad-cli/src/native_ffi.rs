@@ -85,100 +85,11 @@ fn open(path: &Path) -> Result<(), String> {
     ))
 }
 
-/// Every symbol the program declares `extern`, with the file that declared it.
-///
-/// This reads the declarations out of the source text rather than the syntax
-/// tree, on purpose: the link step uses the list only to say which file to open
-/// when a symbol is missing, and a declaration this scan does not recognise
-/// costs a worse message and nothing else.
-pub fn declared_symbols(sources: &Sources) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = Vec::new();
-    for (i, file) in sources.files.iter().enumerate() {
-        for line in sources.text(i).lines() {
-            let code = line.split("//").next().unwrap_or("");
-            let Some(name) = extern_name(code) else { continue };
-            let shown = file.path.display().to_string();
-            if !out.iter().any(|(s, _)| *s == name) {
-                out.push((name, shown));
-            }
-        }
-    }
-    out
-}
-
-/// The symbol one line of source declares, when it declares one.
-///
-/// `extern "C" fn mx_add(a: number, b: number): number` is the spelling the
-/// language documents; a line that starts with `extern` and names something
-/// called like a function is accepted too, so a change of shape costs a
-/// message rather than the feature.
-fn extern_name(line: &str) -> Option<String> {
-    let t = line.trim();
-    let rest = t.strip_prefix("extern")?;
-    if !rest.starts_with(char::is_whitespace) && !rest.starts_with('(') {
-        return None;
-    }
-    let after_fn = match rest.find("fn ") {
-        Some(at) => &rest[at + 3..],
-        None => rest,
-    };
-    let name: String = after_fn
-        .trim_start()
-        .chars()
-        .take_while(|c| c.is_alphanumeric() || *c == '_')
-        .collect();
-    if name.is_empty() || name.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    // `as "mx_scale"` names the C symbol the object exports, and that is the
-    // name the linker has to find: the program's own name never reaches C.
-    let tail = &after_fn.trim_start()[name.len()..];
-    let mut tokens = tail.split_whitespace();
-    while let Some(token) = tokens.next() {
-        if token == "as" {
-            if let Some(next) = tokens.next() {
-                let symbol = next.trim_matches(|c| c == '"' || c == ';').to_string();
-                if !symbol.is_empty() {
-                    return Some(symbol);
-                }
-            }
-        }
-    }
-    Some(name)
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
-
-    #[test]
-    fn the_documented_spelling_is_read() {
-        assert_eq!(extern_name("extern \"C\" fn mx_add(a: number, b: number): number;").as_deref(), Some("mx_add"));
-        assert_eq!(extern_name("  extern fn mx_scale(v: number): number;").as_deref(), Some("mx_scale"));
-    }
-
-    #[test]
-    fn a_line_that_declares_nothing_is_skipped() {
-        assert!(extern_name("a string with extern in it").is_none());
-        assert!(extern_name("externally").is_none());
-    }
-
-    /// The name in quotes is the C symbol. The program's own name never reaches
-    /// C, so the symbol the linker has to find is the one after `as`.
-    #[test]
-    fn a_renamed_declaration_names_the_c_symbol() {
-        assert_eq!(
-            extern_name("extern \"C\" fn scale(v: number, by: number): number as \"mx_scale\";").as_deref(),
-            Some("mx_scale")
-        );
-        assert_eq!(
-            extern_name("extern \"C\" fn scale(v: number): number as \"mx_scale\" ;").as_deref(),
-            Some("mx_scale")
-        );
-        assert_eq!(extern_name("extern \"C\" fn mx_add(a: number): number;").as_deref(), Some("mx_add"));
-    }
 
     /// The interpreted half proved without the language: the example's own C
     /// and C++ files are built into a shared object, loaded, and both symbols

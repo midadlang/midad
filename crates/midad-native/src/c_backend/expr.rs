@@ -348,7 +348,7 @@ impl<'a> Emitter<'a> {
                 let at = self.ty(a)?;
                 let code = self.expr(a)?;
                 let want = ty_of_ast(n.params[i]).ok_or_else(|| {
-                    refuse(&format!("argument {} of `{name}` has a type the C backend cannot pass", i + 1))
+                    refuse(&format!("argument {} of `{name}` has a type this backend cannot pass", i + 1))
                 })?;
                 vals.push(
                     self.coerce(at, want, code)
