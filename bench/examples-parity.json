@@ -99,11 +99,11 @@
       },
       "cranelift": {
         "built": false,
-        "error": "native build failed: unsupported in native subset: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes)"
+        "error": "no native build for this program: the Cranelift backend does not cover it: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes); `midad run` runs it"
       },
       "c": {
         "built": false,
-        "error": "the C backend does not cover this program (route:GET /health: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body); `--native-all` withou"
+        "error": "no native build for this program: the C backend does not cover it: route:GET /health: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body"
       },
       "match": false,
       "agree": true
@@ -214,11 +214,11 @@
       },
       "cranelift": {
         "built": false,
-        "error": "native build failed: unsupported in native subset: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes)"
+        "error": "no native build for this program: the Cranelift backend does not cover it: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes); `midad run` runs it"
       },
       "c": {
         "built": false,
-        "error": "the C backend does not cover this program (route:GET /: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body); `--native-all` without `--b"
+        "error": "no native build for this program: the C backend does not cover it: route:GET /: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body; `--n"
       },
       "match": false,
       "agree": true
@@ -233,11 +233,11 @@
       },
       "cranelift": {
         "built": false,
-        "error": "native build failed: unsupported in native subset: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes)"
+        "error": "no native build for this program: the Cranelift backend does not cover it: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes); `midad run` runs it"
       },
       "c": {
         "built": false,
-        "error": "the C backend does not cover this program (route:GET /: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body); `--native-all` without `--b"
+        "error": "no native build for this program: the C backend does not cover it: route:GET /: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body; `--n"
       },
       "match": false,
       "agree": true
@@ -344,11 +344,11 @@
       },
       "cranelift": {
         "built": false,
-        "error": "native build failed: unsupported in native subset: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes)"
+        "error": "no native build for this program: the Cranelift backend does not cover it: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes); `midad run` runs it"
       },
       "c": {
         "built": false,
-        "error": "the C backend does not cover this program (route:GET /health: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body); `--native-all` withou"
+        "error": "no native build for this program: the C backend does not cover it: route:GET /health: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body"
       },
       "match": false,
       "agree": true
@@ -359,15 +359,15 @@
       "interpreter": {
         "exit": 1,
         "stdout": "",
-        "stderr": "midad: route handlers stay interpreted: unsupported in native subset: the C backend does not cover this yet: a native handler library does not carry `state` yet: its cells are set up in the program's "
+        "stderr": "midad: route handlers stay interpreted: a native handler library does not carry `state` yet: its cells are set up in the program's `main`, which a library does not run (run it interpreted, or move the"
       },
       "cranelift": {
         "built": false,
-        "error": "native build failed: unsupported in native subset: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes)"
+        "error": "no native build for this program: the Cranelift backend does not cover it: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes); `midad run` runs it"
       },
       "c": {
         "built": false,
-        "error": "the C backend does not cover this program (route:POST /photos: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body); `--native-all` witho"
+        "error": "no native build for this program: the C backend does not cover it: route:POST /photos: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline bod"
       },
       "match": false,
       "agree": true
@@ -382,11 +382,11 @@
       },
       "cranelift": {
         "built": false,
-        "error": "native build failed: unsupported in native subset: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes)"
+        "error": "no native build for this program: the Cranelift backend does not cover it: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes); `midad run` runs it"
       },
       "c": {
         "built": false,
-        "error": "the C backend does not cover this program (route:GET /: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body); `--native-all` without `--b"
+        "error": "no native build for this program: the C backend does not cover it: route:GET /: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body; `--n"
       },
       "match": false,
       "agree": true
@@ -401,11 +401,11 @@
       },
       "cranelift": {
         "built": false,
-        "error": "native build failed: unsupported in native subset: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes)"
+        "error": "no native build for this program: the Cranelift backend does not cover it: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes); `midad run` runs it"
       },
       "c": {
         "built": false,
-        "error": "the C backend does not cover this program (route:GET /health: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body); `--native-all` withou"
+        "error": "no native build for this program: the C backend does not cover it: route:GET /health: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body"
       },
       "match": false,
       "agree": true
@@ -444,11 +444,11 @@
       },
       "cranelift": {
         "built": false,
-        "error": "native build failed: unsupported in native subset: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes)"
+        "error": "no native build for this program: the Cranelift backend does not cover it: a whole-program native build runs `exec`, its functions and its commands, and cannot serve HTTP (routes); `midad run` runs it"
       },
       "c": {
         "built": false,
-        "error": "the C backend does not cover this program (route:GET /todos: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body); `--native-all` without"
+        "error": "no native build for this program: the C backend does not cover it: route:GET /todos: a native build serves a route only when it is answered by a named handler (`handler: name`), not by an inline body;"
       },
       "match": false,
       "agree": true

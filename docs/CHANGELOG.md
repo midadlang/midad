@@ -33,6 +33,25 @@ what changed and what to do about it.
 - A served program can say how long one request may take. The 2000 ms and 50,000,000-step budget for a handler was fixed inside the compiler, so a handler that legitimately needs longer could not get it. It is one process-wide value now, set with `--request-budget <ms>` or `[serve] request_budget_ms` in `midad.toml`, on both the interpreted and the compiled path. The default does not move, and raising it is a decision a person makes on purpose: a single-threaded server that spends more than two seconds in one handler usually has a bug in that handler.
 - `midad build .` writes the binary beside the project instead of failing. The default output name was the input path with `.md` trimmed, so a directory argument became a file named `.` and the linker refused it with `cannot open output file .: Is a directory`, in every project directory, for the command each project's own README gives. The name now comes from `[project] name` in `midad.toml`, or from the entry file's stem when the manifest names no project, and the binary is written inside the directory. An explicit `-o` still wins and a file argument behaves as it did.
 
+- `db.*` works in a Cranelift build (`midad build --native-all --backend
+  cranelift`) for everything but `db.query`: `db.open`, `db.exec`, `db.close`,
+  `db.begin`, `db.commit` and `db.rollback` now call SQLite through the runtime
+  archive, which loads the same fifteen `sqlite3_*` symbols with `dlopen` and
+  reports the interpreter's own sentences. A transaction therefore runs compiled:
+  `begin immediate`, `commit` and `rollback`, with SQLite's errors under the
+  call's name. `db.query` still refuses by name, because it answers a list of
+  maps whose values are typed per column and the typed native subset has no
+  dynamic value for one; typed collections are what unblocks it, and until then
+  a program that reads rows back runs interpreted or on the C backend. A
+  parameter list written out at the call binds each value as its own type, so an
+  insert with a number and a string in one statement works, while a list held in
+  a variable stays one element type the way every native list does. What to do:
+  nothing, unless a program relied on the old refusal to keep it off Cranelift.
+  `crates/midad-native/tests/four_paths.rs` runs a transaction, a mixed-type
+  parameter list and a misused transaction through all three backends and
+  compares the output; `docs/DATABASE.md` and `docs/BUILTIN-SUPPORT.md` say what
+  each backend answers.
+
 ## 0.1.1 - 2026-12-04
 
 ### Breaking changes (read before upgrading from 0.1.0)

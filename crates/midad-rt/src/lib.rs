@@ -28,7 +28,16 @@
 //!   callers check `is_some` first.
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
+mod db;
 mod sha256;
+
+/// Register the program's `db` grants from Rust, for the JIT path.
+pub use db::set_grants as set_db_grants;
+pub use db::{
+    midad_rt_db_begin, midad_rt_db_close, midad_rt_db_commit, midad_rt_db_exec,
+    midad_rt_db_exec_args,
+    midad_rt_db_grants_set, midad_rt_db_open, midad_rt_db_rollback,
+};
 
 /// The shared empty string block: static, never freed.
 static EMPTY: [i64; 2] = [-1, 0];

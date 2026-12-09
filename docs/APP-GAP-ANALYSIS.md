@@ -22,7 +22,7 @@ freeze that runs until 1.0 covers the work.
 | Sign-up | `crypto.pbkdf2_sha256` with published vectors, salted, iteration count stored in the hash string (`pbkdf2-sha256$<iterations>$<salt>$<hash>`); the format and the code are in [../lib/midad-web/passwords.md](../lib/midad-web/passwords.md). [../examples/signin](../examples/signin) is the whole flow in one file | Nothing for a single server. No email verification, no password reset, no account lockout: each needs a way to send mail or a rate limit, both listed below | 0 | none |
 | Sign-in and the signed-in state | The route, the `/me` page and the `303` to `/signin` for a signed-out request are in [../examples/signin](../examples/signin); the cookie the program sets itself is `lib/midad-web/session.md`, which reads the `Cookie` header, signs `sid.signature` with `crypto.hmac_sha256`, checks its age, and writes `HttpOnly; SameSite=Lax` plus `Secure` when asked | A signed cookie cannot be revoked before it expires, so "sign out everywhere" and "ban this account now" do not exist. There is no server-side session table, no session list per user, and no CSRF token: `SameSite=Lax` is the only cross-site defence | 2-3 | blocks |
 | Posts and a feed | `db.open` / `db.exec` / `db.query` / `db.begin` / `db.commit` / `db.rollback` over SQLite, parameters bound and never interpolated, a `db:` grant decided on real paths, a 10,000-row cap on one query ([DATABASE.md](DATABASE.md), [LIMITS.md](LIMITS.md)) | SQLite only: PostgreSQL and MySQL are designed in `DATABASE.md` and not built. No prepared-statement cache, no per-connection timeout, no caller-set row cap, no `db.tx` callback. Identifiers still cannot be bound, so a column name built from input is still a name built from input | 0 | none |
-| A database on the fast path | `db.*` runs in the interpreter and in a C-backend build; [BUILTIN-SUPPORT.md](BUILTIN-SUPPORT.md) measures all seven as `no, refused` on Cranelift | Cranelift and `midad-rt` refuse `db.*` by name. A database app therefore runs interpreted, or on the C backend, and the Cranelift numbers in [../BENCHMARKS.md](../BENCHMARKS.md) do not describe it. This is the open decision, brought with its cost rather than a recommendation | 5-8 | blocks |
+| A database on the fast path | `db.*` runs in the interpreter, in a C-backend build, and in a Cranelift build for `db.open`, `db.exec`, `db.close`, `db.begin`, `db.commit` and `db.rollback`; [BUILTIN-SUPPORT.md](BUILTIN-SUPPORT.md) measures the seven, with `db.query` still `no, refused` on Cranelift | `db.query` is the hole: it answers a list of maps typed per column, and the typed path has no dynamic value for it, so a program that reads rows back still runs interpreted or on the C backend. A program that only writes, or checks its writes by change count, runs compiled. Typed collections are what closes it | 3-5 | blocks |
 | Schema changes | Nothing. The schema is whatever the program's first statement created | No migrations, no version table, no down path. A deployed app that adds a column has to say so by hand in SQL, and there is no record of which statements have already run | 3-5 | blocks |
 | Image upload | `upload(part, path)` writes a multipart file part under the `fs_write` grant; the part is a handle that dies with its request ([LIMITS.md](LIMITS.md) §Uploads, shipped in 0.4.0) | Both compiled backends refuse `upload` by name, so uploads are interpreter-only. A body over 1 MiB is a 413 before the route runs and there is no streaming, which is a profile picture and not a photo album. Nothing resizes, re-encodes, strips EXIF or makes a thumbnail: there is no image codec in the runtime and no FFI route to one today | 4-6 for compiled uploads, 5-7 more for image work | blocks |
 | Serving more than one user at a time | The HTTP server runs one interpreter instance per core, each behind its own mutex, and answers 503 when every instance is busy; a `state:` block or native handlers collapse it to one instance ([LIMITS.md](LIMITS.md) §Concurrency) | `par` is the only parallel construct: no threads, no channels, no atomics, no locks, no `async`. A program with shared state runs on one instance, so a feed app with a `state:` cache is single-threaded. No speedup has been measured on more than one core | 10+ | blocks |
@@ -44,14 +44,15 @@ is missing is everything a multi-user service needs around them: sessions that
 can be revoked, schema changes that can be applied to a running database, mail
 that survives a provider outage, a rate limit, search, background work, and a
 server that uses more than one core for a program that keeps state. On top of
-that, the two capabilities a photo-sharing app leans on hardest, uploads and the
-database, are exactly the two the compiled backends refuse, so the honest
-version of the speed claim does not reach this kind of app yet.
+that, the two capabilities a photo-sharing app leans on hardest, uploads and
+reading rows back out of the database, are the two the compiled backends still
+refuse, so the honest version of the speed claim does not reach this kind of app
+yet.
 
 The shortest path that makes one real app possible, in order: one app in one
 file that does sign-up, sign-in, a post, a feed and a profile picture, running
 interpreted, so the gaps are found by building rather than by reading; then
-`db.*` on Cranelift, which is the decision this page was written to serve; then
-migrations; then uploads on the compiled backends. Nothing on this page is a
+`db.query` on Cranelift, which needs typed collections; then migrations; then
+uploads on the compiled backends. Nothing on this page is a
 plan, a promise or a date. It is the distance between where the tree is and one
 concrete target, measured against the tree.
