@@ -124,6 +124,24 @@ def next_steps():
             "limits page, where neither appears today."
         )
 
+    lsp_part = (
+        "The language server diagnoses and does nothing else: completion, hover, code "
+        "actions and formatting are the two points still on that row, and a VS Code "
+        "client that starts it is what makes it visible in the editor most people use."
+        if exists("crates/midad-lsp/src/main.rs") else
+        "A language server is the largest single gap on this page: 4 points, and "
+        "nothing partial about it."
+    )
+    playground_part = (
+        "The playground is published and earns its two points"
+        if has_playground else
+        "The playground exists as an open pull request and earns nothing until it is on the site"
+    )
+    tooling_next = (
+        f"{lsp_part} {playground_part}; the editor grammar earns half until it is "
+        "published to the marketplace."
+    )
+
     return {
         "install": (
             "Run each path on a clean machine in a workflow: download the published "
@@ -146,17 +164,7 @@ def next_steps():
             "language cannot express today; a package manager with a lockfile is what "
             "turns `vendor` into something a stranger can depend on."
         ),
-        "tooling": (
-            "A language server is the largest single gap on this page: 4 points, and "
-            "nothing partial about it. The playground exists as an open pull request "
-            "and earns nothing until it is on the site; the editor grammar earns half "
-            "until it is published to the marketplace."
-            if not has_playground else
-            "A language server is the largest single gap on this page: 4 points, and "
-            "nothing partial about it. The playground is published and earns its two "
-            "points; the editor grammar still earns half until it is published to the "
-            "marketplace."
-        ),
+        "tooling": tooling_next,
         "ecosystem": (
             "This dimension moves when someone who is not us writes a program in "
             "midad. The measurable first steps are the ones already in reach: publish "
@@ -656,14 +664,25 @@ def tooling_checks(ext):
         "`website/content/cli/fmt.md`, `crates/midad-cli/tests/fmt_dir.rs`",
         3 if fmt_page and fmt_test else (1.5 if fmt_page or fmt_test else 0),
     )
-    lsp_absent = "A language server: nothing in an editor diagnoses" in read("docs/LIMITS.md")
+    # The server is in the tree when its crate is, and it does more than diagnose
+    # when it advertises completion. Partial credit for the part that exists is
+    # the same rule the editor grammar and the formatter rows already use.
+    lsp_source = read("crates/midad-lsp/src/main.rs") if exists("crates/midad-lsp/src/main.rs") else ""
+    lsp_absent = not lsp_source
+    lsp_complete = "completionProvider" in lsp_source
     lsp = Check(
         "language server",
         4,
-        ("none: `docs/LIMITS.md` says nothing in an editor diagnoses, completes or hovers"
-         if lsp_absent else "a language server exists"),
-        "`docs/LIMITS.md`, `editors/`",
-        0 if lsp_absent else 4,
+        ("none: no `crates/midad-lsp`, and `docs/LIMITS.md` says nothing in an editor "
+         "diagnoses, completes or hovers"
+         if lsp_absent else
+         "`crates/midad-lsp` publishes the checker's diagnostics over stdio on `didOpen`, "
+         "`didChange` and `didClose`; no completion, hover, code actions or formatting, "
+         "and no editor client shipped for it"
+         if not lsp_complete else
+         "`crates/midad-lsp` diagnoses, completes and hovers"),
+        "`crates/midad-lsp/`, `docs/EDITORS.md`",
+        0 if lsp_absent else (4 if lsp_complete else 2),
     )
     playground = Check(
         "playground",

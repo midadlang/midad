@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/midad-core", "crates/midad-cli", "crates/midad-bench", "crates/midad-native", "crates/midad-net", "crates/midad-rt", "crates/midad-wasm"]
+members = ["crates/midad-core", "crates/midad-cli", "crates/midad-bench", "crates/midad-native", "crates/midad-net", "crates/midad-rt", "crates/midad-wasm", "crates/midad-lsp"]
 # The fuzz harness is its own workspace (see fuzz/Cargo.toml): it is a test tool,
 # not part of the language, so it stays out of the workspace build and out of the
 # production line count the scoreboard reads.

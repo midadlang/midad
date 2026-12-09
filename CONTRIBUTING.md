@@ -129,6 +129,31 @@ python3 bench/score.py         # rewrites docs/SCOREBOARD.md and the history
 python3 bench/readiness.py     # rewrites docs/READINESS-SCORE.md
 ```
 
+### When two branches touch the same generated page
+
+Every branch that changes a counted line regenerates `docs/SCOREBOARD.md`, so
+any two such branches conflict in it, and the conflict is not a decision: those
+pages are output, and there is no version of them worth hand-merging. Take
+main's copy, re-run the generator on the merged tree, and commit what it wrote:
+
+```sh
+git merge origin/main
+git checkout origin/main -- docs/SCOREBOARD.md docs/scoreboard-history.json docs/READINESS-SCORE.md
+python3 bench/score.py
+python3 bench/readiness.py
+```
+
+The two generators are `python3 bench/score.py` and `python3 bench/readiness.py`;
+run both, because a merge that changes a counted line moves the first and a
+merge that adds an executed example moves the second. A hand-merged page is a
+page no generator produces, and the check fails on it with a diff of two numbers
+that both look plausible.
+
+The rule is not that these files are untouchable: it is that a number a generator
+owns is never written by hand. Running the generator and committing its output is
+the only way to change one, and that includes the case where a change of yours
+makes a page stale, as a new page with executed examples does.
+
 Commit both files with the change that caused them. A shallow clone is not a
 shortcut here: the generator writes "no history: shallow clone" into the page and
 the check fails with a different message, which is a confusing half hour.

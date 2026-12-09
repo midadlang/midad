@@ -9,6 +9,21 @@ what changed and what to do about it.
 ### Added
 
 - `cargo run --manifest-path fuzz/Cargo.toml -- run --seconds 60` fuzzes the parser, the checker, the formatter, the project loader and the interpreter with generated programs, and reports a panic, a hang or a signal with the smallest input that still reproduces it. The generator is structure-aware: frontmatter, blocks, statements and expressions are built from the grammar, so most cases reach the checker and the interpreter instead of dying in the parser. CI runs 8,000 cases on every pull request and a longer pass nightly. Its first run found one crash, a missing depth cap, which is fixed below, and one checker defect, which is not a crash and is recorded in `docs/FUZZING.md`. The compiled backends are a stage of their own (`--stages parse,check,jit,native`): the same programs go through Cranelift and through the C backend as a real executable, which is run with a budget. A finding there is a signal or a hang from the generated binary; a program a backend refuses is not.
+- **A language server, `midad-lsp`, and the first thing it does is diagnose.**
+  `crates/midad-lsp` speaks LSP over stdio: on `initialize` it advertises
+  full-document sync and UTF-16 positions, on `didOpen` and `didChange` it checks
+  the buffer the editor holds and publishes the diagnostics `midad check` reports
+  for that file (the code, the range, the severity, the message, and `source:
+  "midad"`), and on `didClose` it publishes an empty list so nothing stays on
+  screen. It calls the checker as a library, the same three functions the command
+  calls, so the two cannot disagree, and it checks the editor's unsaved buffer
+  against the imports on disk instead of checking the buffer as a file on its
+  own. Nothing else: no completion, hover, code actions or formatting, and the
+  checker's `fix` is not published. What to do: `cargo install --path
+  crates/midad-lsp`, then [docs/EDITORS.md](docs/EDITORS.md) for the Neovim
+  configuration and the VS Code client this repository does not ship yet.
+  `midad check` is unchanged, and nothing in `midad-core` moved.
+
 - **`midad vendor` records what it copied in `midad.lock`.** The lockfile at the project root holds one block per dependency: `into` (where the copy lives, relative to the project), `source` (the directory or URL it came from), `version` (`--version` if you gave one, else `git describe --tags --always --dirty` when the source is a git work tree, else the commit for a URL, else `unversioned`), `commit` when the source is a git repository, a `hash` over the file list, and a `file` line with the sha256 of every file. `midad check` now refuses a copy that does not match it: a changed file, a missing file, a `.md` file the lockfile does not list, a directory that is gone, or a lockfile whose `hash` line disagrees with its own `file` lines. That refusal is `E0405`: it prints with the copy's path and the command that repairs it, `check --json` reports `"code": "E0405"` with a `null` position, and it counts in `summary.errors`. A copy that does not land inside a project still gets only `.vendor` and the `W003` warning it always had. What to do: existing projects need nothing; run `midad vendor <src> --into <dir>` once to start recording, and see [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) for the format.
 - **`midad vendor --update [DIR] [--version V]`** re-reads a dependency from the source the lockfile records, at the version it records, and copies what is there now: changed files are rewritten, files the source no longer has are deleted from the copy, and a copy edited by hand is put back with the file named in the output. The lockfile is rewritten only when something changed, and `--version` is the only way a version changes. With no directory it refreshes every dependency. When the source's content changed under the same version the command takes the new bytes and says that the version no longer names one content; the `commit` line in the lockfile shows what moved. A URL source (`http://`, `https://`, `ssh://`, `git://`, `file://` or `git@`) is fetched with `git` at the ref `--version` names.
 - **`lib/midad-web` can call another service.** `client.get(url)` and
