@@ -119,6 +119,14 @@ A claim can also live in a file generated *from* the page that holds it.
 the source, then regenerate every export of it; the ci step named above fails
 until you do, and it names the file.
 
+The same rule covers the two committed exports, `site/index.html` and
+`site/launch/index.html`: run the site build in the same pull request that
+changes a content page, and commit the export it rewrites. A pull request that
+changes `website/content/` and leaves an export alone does not fail, and that is
+how the launch page came to be missing a command page: the content grew and the
+export did not. Re-export it rather than leaving it for the next person, whose
+diff will then carry your change and get blamed for it.
+
 `bench/score.py` dates what it prints from the commit that last touched the
 artifact it measured, so the numbers move when a commit changes a line it counts
 (`crates/**/*.rs`, `README.md`, or a document in `doc_stats()` such as
