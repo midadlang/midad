@@ -201,10 +201,15 @@ struct Emitter<'a> {
     bound: HashMap<usize, String>,
 }
 
+/// Why the C backend cannot compile this construct, as one clause the caller
+/// puts after a colon.
+///
+/// The caller names the backend. Naming it here too is how a build message came
+/// to read "the C backend does not cover it (the C backend does not cover this
+/// yet: argument 1 of `split` has the wrong type is not supported there)": two
+/// sentences welded together, and the backend named twice.
 fn refuse(what: &str) -> NativeError {
-    NativeError::Unsupported(format!(
-        "the C backend does not cover this yet: {what} is not supported there"
-    ))
+    NativeError::Unsupported(what.to_string())
 }
 
 /// Whether evaluating `e` can change something another expression can see. A
