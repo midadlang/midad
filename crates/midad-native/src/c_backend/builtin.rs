@@ -45,6 +45,20 @@ impl<'a> Emitter<'a> {
             ("crypto.sha256", 1) | ("hex.encode", 1) | ("random.hex", 1) => Cty::Str,
             ("crypto.hmac_sha256", 2) => Cty::Str,
             ("hex.decode", 1) => Cty::Val,
+            ("abs", 1) => match self.ty(&args[0])? {
+                Cty::Float => Cty::Float,
+                _ => Cty::Int,
+            },
+            ("min", 2) | ("max", 2) => {
+                let a = self.ty(&args[0])?;
+                let b = self.ty(&args[1])?;
+                if a == Cty::Float && b == Cty::Float {
+                    Cty::Float
+                } else {
+                    Cty::Int
+                }
+            }
+            ("round", 1) | ("floor", 1) | ("ceil", 1) => Cty::Int,
             ("unwrap_or", 2) => self.ty(&args[1])?,
             _ => return Ok(None),
         };
@@ -383,6 +397,44 @@ impl<'a> Emitter<'a> {
                 let st = self.expr(&args[0])?;
                 let b = self.expr(&args[1])?;
                 format!("mx_respond_html({st}, {b})")
+            }
+            // `abs` keeps the type it was given; a call on something that is
+            // not a number is refused by name rather than guessed at.
+            "abs" => {
+                let t = self.ty(&args[0])?;
+                let v = self.expr(&args[0])?;
+                match t {
+                    Cty::Int => format!("mx_abs_long({v})"),
+                    Cty::Float => format!("mx_abs_double({v})"),
+                    _ => return Err(refuse("abs() of something that is not a number")),
+                }
+            }
+            // `min`/`max` need two of one type: the interpreter refuses a mix
+            // too, and a silent widening here would answer a different type on
+            // this path than on that one.
+            "min" | "max" => {
+                let ta = self.ty(&args[0])?;
+                let tb = self.ty(&args[1])?;
+                let a = self.expr(&args[0])?;
+                let b = self.expr(&args[1])?;
+                match (ta, tb) {
+                    (Cty::Int, Cty::Int) => format!("mx_{name}_long({a}, {b})"),
+                    (Cty::Float, Cty::Float) => format!("mx_{name}_double({a}, {b})"),
+                    _ => {
+                        return Err(refuse(
+                            "min()/max() need two ints or two floats: convert one side with int() or float()",
+                        ))
+                    }
+                }
+            }
+            "round" | "floor" | "ceil" => {
+                let t = self.ty(&args[0])?;
+                let v = self.expr(&args[0])?;
+                match t {
+                    Cty::Int => v,
+                    Cty::Float => format!("mx_{name}_long({v})"),
+                    _ => return Err(refuse("round()/floor()/ceil() of something that is not a number")),
+                }
             }
             "type_of" => {
                 let t = self.ty(&args[0])?;

@@ -443,6 +443,30 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n\
     }
 }
 
+/// The number helpers. `abs` keeps the type it was given, `min`/`max` answer
+/// the smaller or larger of two of one type, and the three rounding calls
+/// answer a whole number, so each of those has to agree with the interpreter
+/// rather than with whatever the C compiler's cast does.
+#[test]
+fn number_helpers_agree_on_every_path() {
+    agree(
+        "abs",
+        "print(str(abs(-5)));\nprint(str(abs(5)));\nprint(str(abs(0)));\nprint(str(abs(-2.5)));\nprint(str(abs(2.5)));",
+    );
+    agree(
+        "min/max",
+        "print(str(min(3, 7)) + \",\" + str(max(3, 7)));\nprint(str(min(-1, -9)) + \",\" + str(max(-1, -9)));\nprint(str(min(2.5, 1.5)) + \",\" + str(max(2.5, 1.5)));\nprint(str(min(1, 1)) + \",\" + str(max(1, 1)));",
+    );
+    agree(
+        "round",
+        "print(str(round(2.5)));\nprint(str(round(-2.5)));\nprint(str(round(2.4)));\nprint(str(round(-2.4)));\nprint(str(round(0.5)));\nprint(str(round(-0.5)));\nprint(str(round(7)));",
+    );
+    agree(
+        "floor/ceil",
+        "print(str(floor(2.7)) + \",\" + str(ceil(2.1)));\nprint(str(floor(-2.1)) + \",\" + str(ceil(-2.7)));\nprint(str(floor(2.0)) + \",\" + str(ceil(-2.0)));\nprint(str(floor(7)) + \",\" + str(ceil(7)));",
+    );
+}
+
 /// The string helpers the Cranelift backend emits calls for: a prefix test, a
 /// substring test, trim, the two case mappings (Unicode, not ASCII), replace,
 /// substr counted in characters, and chars as a list of one-character strings.
