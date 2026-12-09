@@ -1,8 +1,9 @@
 # Diagnostics, and the machine-readable form of them
 
-Every refusal midad makes carries a code, a place in the file, a message, and
-where the checker knows it, the two sides of the mismatch and the fix. A person
-reads that as the text report `midad check` prints. A program reads it as JSON:
+Every refusal midad makes about a program carries a code, a place in the file, a
+message, and where the checker knows it, the two sides of the mismatch and the
+fix. A person reads that as the text report `midad check` prints. A program reads
+it as JSON:
 
     midad check app.md --json
 
@@ -54,6 +55,12 @@ what a person reads here.
   accept.
 - A whole-project warning with no single place in a file (a vendored copy that
   changed, `W003`) carries `null` for the position fields.
+- A vendored copy that does not match `midad.lock` is `E0405`, an error with no
+  place in a program: `line`, `column`, `end_line`, `end_column`, `expected` and
+  `actual` are `null`, `file` names the copy, `fix` carries the command that
+  repairs it, and it counts toward `summary.errors` like any other error. The
+  code is project-level because what it compares is a whole copy, not a token in
+  a file; [DEPENDENCIES.md](DEPENDENCIES.md) has the rules.
 
 Exit codes: `0` when there are no errors, `1` when there is at least one, and
 `2` when the command itself was wrong (a path that does not exist, an unknown
@@ -123,6 +130,10 @@ at the call site and carries its own advice.
 | `E0140` | error | signature must look like `(number, float) -> float` | write the signature as `(number, float) -> float`: the parameter types in brackets, then `->`, then the return type |
 | `E0141` | error | unknown native field; expected lib, symbol or sig | a `native` block takes `lib:`, `symbol:` and `sig:`, and nothing else |
 | `E0142` | error | native block needs both `lib:` and `symbol:` | a `native` block needs `lib:` naming the library and `symbol:` naming the function |
+| `E0143` | error | an extern declaration is `extern "C" fn name(param: type): ret;` | write `extern "C" fn name(param: type): return_type;` in a `fn` block |
+| `E0144` | error | an extern declaration needs a parameter list, `fn name()` | write the parameter list, empty as `fn name()`, and close it |
+| `E0145` | error | an extern declaration ends with `: return_type;` or `;` for void | end the declaration with `: type;`, or `;` when nothing comes back |
+| `E0146` | error | `as` takes the linked symbol in quotes, `as "my_symbol"` | write the C symbol in quotes after `as` |
 | `E0150` | error | unknown ai:intent field; expected name, input, output, prompt or fallback | an `ai:intent` block takes `name:`, `input:`, `output:`, `prompt:` and `fallback:` |
 | `E0151` | error | ai:intent needs `name:`, `output:` and `prompt:` | add the three required keys: `name:`, `output:` and `prompt:` |
 | `E0160` | error | invalid variable name `{name}` | use letters, digits and underscores, starting with a letter; a name cannot start with a digit |
@@ -136,6 +147,9 @@ at the call site and carries its own advice.
 | `E0171` | error | route path must start with `/`, e.g. ```route:GET /items/:id | write the path with a leading slash, for example `route:GET /items/:id` |
 | `E0172` | error | invalid route handler `{h}` | a route takes a method, a path and at most a handler name: `route:GET /items api.list` |
 | `E0173` | error | route {} {} names handler `{}` and also has statements | keep one: either the handler name in the fence, or the statements in the body |
+| `E0174` | error | invalid test name `{name}` | name a test with letters, digits and underscores, starting with a letter: ```test:adds_two_numbers |
+| `E0175` | error | `test:{name}` block is empty | a test needs at least one statement, or it proves nothing |
+| `E0176` | error | `test:{name}` is defined twice | two tests in one file cannot carry the same name: rename one, or move it to another file |
 | `E0180` | error | invalid type name `{n}` | a type name starts with a letter and holds letters, digits and underscores |
 | `E0181` | error | invalid interface name `{name}` | an interface name starts with a letter and holds letters, digits and underscores |
 | `E0182` | error | a ```types block holds `type Name = <type>;` and `interface Name {` declarations | a `types` block holds `type Name = <type>;` and `interface Name { ... }` declarations, and nothing else |
@@ -181,6 +195,7 @@ at the call site and carries its own advice.
 | `E0303` | error | routes require the `listen` permission | add `listen: ["127.0.0.1:8080"]` under `permissions:` in the frontmatter |
 | `E0304` | error | `persist: {p}` needs both `fs_read` and `fs_write` permission for that path | add "{p}" to `fs_read` and `fs_write` |
 | `E0305` | error | `static: "{dir}"` serves a directory, so it needs an `fs_read` grant that covers it | add `fs_read: ["{dir}/"]` under `permissions:` in the frontmatter |
+| `E0306` | error | argument {n} of `{}` is a `{}`, and a `{}` cannot cross into C (or: `{}` returns a `{}`, and a `{}` cannot cross back from C) | an `extern "C"` signature takes `number`, `float` and `boolean`: a string has no C conversion yet |
 | `E0310` | error | import cycle: {} | a file cannot import itself, directly or through another file |
 | `E0311` | error | cannot read an imported file | check that the path in `imports:` is relative to this file and that the file exists |
 | `E0312` | error | two imported files are both module `{alias}` | `{other_path}` and `{}`; import one of them `as another_name` |
@@ -200,6 +215,7 @@ at the call site and carries its own advice.
 | `E0402` | error | `{}` mounts a route but is not under `routes/` | move it to `routes/{}.md`, or move its `route:` blocks into the entry file if it is meant to be the entry's own handler |
 | `E0403` | error | `{}` is under `routes/` but mounts no route and no route names one of its handlers | move it to `lib/` if it is code the handlers call, or add a `route:METHOD /path name` block in the entry file if it is a handler |
 | `E0404` | error | two files declare the module `{}` | rename this one's `module:` to something else and update the imports that name it; `{}` already uses that name |
+| `E0405` | error | `{}` does not match midad.lock: recorded {}, found {} (one code for both shapes: a vendored copy whose bytes changed, and a `midad.lock` whose own `hash` line disagrees with its `file` lines) | run `midad vendor --update NAME` to record the copy as it is now, or put the file back the way it was |
 | `W001` | warning | `{}` has no `midad.toml`; using `{}` as the entry | add a `midad.toml` with `[project]` and `entry = "main.md"`, or pass the entry file explicitly |
 | `W002` | warning | import `{imp}` reaches outside the project directory | keep a project's files inside its own directory; an import that climbs out is a dependency that will not travel with the project |
 | `W003` | warning | {} has changed since it was vendored from {}: run `midad vendor {}` to refresh it, or delete {}/.vendor if you meant to fork it | run `midad vendor` to copy the current files, or change the program to match the vendored ones |

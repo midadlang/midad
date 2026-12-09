@@ -377,6 +377,19 @@ impl<'a> Runtime<'a> {
         Ok(true)
     }
 
+    /// Run one `test` block's body, in a scope of its own.
+    ///
+    /// A test is a statement about the program, so it never runs the `exec`
+    /// block first and it never writes persisted state: what it changes stays
+    /// in this runtime, and `midad test` gives every test a new one.
+    pub fn run_test(&mut self, body: &'a [Stmt<'a>]) -> R<()> {
+        let mut scopes = vec![Scope::new()];
+        // A `return` in a test body ends that test, the way it ends a command:
+        // what it returns is the test's answer, and the answer is pass/fail.
+        self.block(body, &mut scopes)?;
+        Ok(())
+    }
+
     /// Dispatch an HTTP request to the first matching route.
     /// Turn the map a route (or a `before` block) returned into a response,
     /// flushing persisted state first: a handler that wrote state and then
@@ -848,7 +861,7 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 Instr::CallInPlace { call, argc, slot } => {
                     let name = p.calls[call as usize];
                     let rest = stack.split_off(stack.len().saturating_sub(argc as usize - 1));
-                    let want_list = matches!(name, "push" | "set_at" | "remove_at" | "sort");
+                    let want_list = crate::check::in_place_kind(name) == Some(true);
                     let fits = matches!((want_list, &slots[slot as usize]), (true, Value::List(_)) | (false, Value::Map(_)));
                     let mut vals = Vec::with_capacity(rest.len() + 1);
                     if fits {
@@ -1256,7 +1269,7 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 // push/put O(n) and any loop building a collection O(n^2).
                 if let (Some(first), Some(fname)) = (args.first(), Some(*name)) {
                     if let ExprKind::Ident(vn) = first.kind {
-                        let want_list = matches!(fname, "push" | "set_at" | "remove_at" | "sort");
+                        let want_list = crate::check::in_place_kind(fname) == Some(true);
                         // `put` and `del` used to take this path too, mutating the
                         // map in its slot. Since 2026-12-08 a map value is copied
                         // on put and on del, so the answer is a new map and the
@@ -1535,6 +1548,61 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 }
                 Ok((Value::List(l), Value::Null))
             }
+            // Sort by a named field on each map. The language has no closures, so
+            // the field is the whole key: it must be there on every element, and
+            // the values must be one comparable type, or the program stops.
+            "sort_by" => {
+                let field = rest.into_iter().next().unwrap_or(Value::Null);
+                let Value::Str(field) = field else {
+                    return rt(span, format!("`{name}`: expected (list, string)"));
+                };
+                let items = Arc::make_mut(&mut l);
+                let mut all_int = true;
+                let mut all_float = true;
+                let mut all_str = true;
+                for v in items.iter() {
+                    let Value::Map(m) = v else {
+                        return rt(span, format!("`{name}`: every element must be a map, and one is not"));
+                    };
+                    match m.get(field.as_str()) {
+                        Some(Value::Int(_)) => {
+                            all_float = false;
+                            all_str = false;
+                        }
+                        Some(Value::Float(_)) => {
+                            all_int = false;
+                            all_str = false;
+                        }
+                        Some(Value::Str(_)) => {
+                            all_int = false;
+                            all_float = false;
+                        }
+                        Some(_) => {
+                            return rt(span, format!("`{name}`: `{field}` must be all ints, all floats or all strings"));
+                        }
+                        None => {
+                            return rt(span, format!("`{name}`: an element has no `{field}` field"));
+                        }
+                    }
+                }
+                if !(all_int || all_float || all_str) {
+                    return rt(span, format!("`{name}`: `{field}` must be all ints, all floats or all strings"));
+                }
+                items.sort_by(|x, y| {
+                    let (Value::Map(mx), Value::Map(my)) = (x, y) else {
+                        return std::cmp::Ordering::Equal;
+                    };
+                    match (mx.get(field.as_str()), my.get(field.as_str())) {
+                        (Some(Value::Int(a)), Some(Value::Int(b))) => a.cmp(b),
+                        (Some(Value::Float(a)), Some(Value::Float(b))) => {
+                            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+                        }
+                        (Some(Value::Str(a)), Some(Value::Str(b))) => a.cmp(b),
+                        _ => std::cmp::Ordering::Equal,
+                    }
+                });
+                Ok((Value::List(l), Value::Null))
+            }
             _ => rt(span, format!("`{name}` is not a list edit")),
         }
     }
@@ -1547,8 +1615,12 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
         let prog = self.prog;
         let perms = &prog.front.permissions;
         if let Some(n) = prog.natives.iter().find(|n| n.name == name) {
-            if !has_perm(&perms.ffi, n.lib) {
-                return rt(span, format!("native library `{}` is not permitted", n.lib));
+            // The key the checker granted: a `native:` block by its library, an
+            // `extern "C"` declaration by the symbol the build links in.
+            let key = if n.lib.is_empty() { n.symbol } else { n.lib };
+            if !has_perm(&perms.ffi, key) {
+                let what = if n.lib.is_empty() { "linked symbol" } else { "native library" };
+                return rt(span, format!("{what} `{key}` is not permitted"));
             }
             return crate::runtime::ffi_call(n, &a, span);
         }
@@ -1846,6 +1918,69 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                     },
                     _ => bad("cannot convert to int"),
                 }
+            }
+            // The number helpers. `abs` keeps the type it was given; `min`
+            // and `max` answer the smaller or larger of two of the same type;
+            // the three rounding calls answer a whole number as an int. An int
+            // and a float in one call are refused rather than widened: the
+            // language has no implicit numeric conversion, and `min(1, 2.0)`
+            // quietly answering a float would be one.
+            "abs" => {
+                need(1)?;
+                match &a[0] {
+                    Value::Int(i) => match i.checked_abs() {
+                        Some(v) => Ok(Value::Int(v)),
+                        None => rt(span, "integer overflow"),
+                    },
+                    Value::Float(f) => Ok(Value::Float(if *f < 0.0 { -*f } else { *f })),
+                    other => bad(&format!("expected (number), got {}", other.type_name())),
+                }
+            }
+            // `<` and `>` rather than `f64::min`, which answers the other
+            // operand when one is NaN: the C runtime compares, so this compares
+            // the same way and a NaN loses on every path.
+            "min" | "max" => {
+                need(2)?;
+                let want = name == "min";
+                match (&a[0], &a[1]) {
+                    (Value::Int(x), Value::Int(y)) => {
+                        Ok(Value::Int(if (want && x < y) || (!want && x > y) { *x } else { *y }))
+                    }
+                    (Value::Float(x), Value::Float(y)) => {
+                        Ok(Value::Float(if (want && x < y) || (!want && x > y) { *x } else { *y }))
+                    }
+                    (Value::Int(_), Value::Float(_)) | (Value::Float(_), Value::Int(_)) => rt(
+                        span,
+                        format!("`{name}` needs two ints or two floats: convert one side with int() or float()"),
+                    ),
+                    (x, y) => bad(&format!(
+                        "expected (number, number), got ({}, {})",
+                        x.type_name(),
+                        y.type_name()
+                    )),
+                }
+            }
+            // A whole number, refused rather than wrapped when it cannot be one:
+            // the same range check `int()` makes, on the rounded value.
+            "round" | "floor" | "ceil" => {
+                need(1)?;
+                let x = match &a[0] {
+                    Value::Int(i) => return Ok(Value::Int(*i)),
+                    Value::Float(f) => *f,
+                    other => return bad(&format!("expected (number), got {}", other.type_name())),
+                };
+                let t = match name {
+                    "round" => x.round(),
+                    "floor" => x.floor(),
+                    _ => x.ceil(),
+                };
+                if !t.is_finite() {
+                    return bad("cannot convert to int");
+                }
+                if t >= 9_223_372_036_854_775_808.0 || t < -9_223_372_036_854_775_808.0 {
+                    return bad("out of range");
+                }
+                Ok(Value::Int(t as i64))
             }
             "float" => {
                 need(1)?;
@@ -2188,6 +2323,102 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                 [Value::Str(s), Value::Str(p)] => Ok(Value::Bool(s.starts_with(p.as_str()))),
                 _ => bad("expected (string, string)"),
             },
+            "ends_with" => match a.as_slice() {
+                [Value::Str(s), Value::Str(p)] => Ok(Value::Bool(s.ends_with(p.as_str()))),
+                _ => bad("expected (string, string)"),
+            },
+            // One line per element. `str::lines` takes the `\r` off a CRLF file
+            // and does not answer an empty last line for text that ends in a
+            // newline, which is what a program reading a config file wants; the
+            // C backend and midad-rt split the same way by hand.
+            "lines" => {
+                need(1)?;
+                match &a[0] {
+                    Value::Str(s) => Ok(Value::List(Arc::new(
+                        s.lines().map(|l| Value::Str(l.to_string())).collect(),
+                    ))),
+                    _ => bad("expected (string)"),
+                }
+            }
+            // Percent-encoding for a query string or a path segment: the
+            // unreserved set passes through and every other byte of the UTF-8
+            // form becomes `%XX`, uppercase. `url_decode` is the inverse and
+            // reads `+` as a space, which is what a query string means by it.
+            "url_encode" => {
+                need(1)?;
+                match &a[0] {
+                    Value::Str(s) => {
+                        let mut out = String::with_capacity(s.len());
+                        for b in s.as_bytes() {
+                            match b {
+                                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.'
+                                | b'~' => out.push(*b as char),
+                                _ => out.push_str(&format!("%{b:02X}")),
+                            }
+                        }
+                        Ok(Value::Str(out))
+                    }
+                    _ => bad("expected (string)"),
+                }
+            }
+            "url_decode" => {
+                need(1)?;
+                match &a[0] {
+                    Value::Str(s) => {
+                        let bytes = s.as_bytes();
+                        let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+                        let mut i = 0;
+                        while i < bytes.len() {
+                            match bytes[i] {
+                                b'%' => {
+                                    if i + 2 >= bytes.len() {
+                                        return rt(span, "`url_decode`: a `%` needs two hex digits");
+                                    }
+                                    let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+                                    match u8::from_str_radix(hex, 16) {
+                                        Ok(v) => {
+                                            out.push(v);
+                                            i += 3;
+                                        }
+                                        Err(_) => {
+                                            return rt(
+                                                span,
+                                                "`url_decode`: a `%` needs two hex digits",
+                                            )
+                                        }
+                                    }
+                                }
+                                b'+' => {
+                                    out.push(b' ');
+                                    i += 1;
+                                }
+                                c => {
+                                    out.push(c);
+                                    i += 1;
+                                }
+                            }
+                        }
+                        match String::from_utf8(out) {
+                            Ok(v) => Ok(Value::Str(v)),
+                            Err(_) => rt(span, "`url_decode`: the escapes are not valid UTF-8"),
+                        }
+                    }
+                    _ => bad("expected (string)"),
+                }
+            }
+            // `at` stops the program on an index outside the list; this answers
+            // the default instead, which is the only way to read "the third item
+            // if there is one" without a length check first.
+            "at_or" => {
+                need(3)?;
+                match (&a[0], &a[1]) {
+                    (Value::List(l), Value::Int(i)) => match usize::try_from(*i).ok().filter(|i| *i < l.len()) {
+                        Some(i) => Ok(l[i].clone()),
+                        None => Ok(a[2].clone()),
+                    },
+                    _ => bad("expected (list, int, any)"),
+                }
+            }
             // SHA-256 and HMAC-SHA-256 answer lowercase hex: 64 characters,
             // the same bytes on every backend. The key is a string like the
             // message.
@@ -2422,6 +2653,29 @@ fn pop_value(stack: &mut Vec<Value>, span: Span) -> R<Value> {
                         }
                         _ => bad("second argument must be a string"),
                     },
+                }
+            }
+            // A test's two assertions. `midad test` runs them, and the checker
+            // learns the same two names through `testrun::test_builtin`, because
+            // a `test` body is the only place they are allowed: a program that
+            // calls one from `exec`, a function, a route or a command is refused
+            // with `unknown function` before it runs.
+            "assert" => {
+                need(1)?;
+                match &a[0] {
+                    Value::Bool(true) => Ok(Value::Null),
+                    Value::Bool(false) => rt(span, "assertion failed"),
+                    _ => bad("expected a boolean"),
+                }
+            }
+            "assert_eq" => {
+                need(2)?;
+                if a[0] == a[1] {
+                    Ok(Value::Null)
+                } else {
+                    // Both sides, because a test that fails without saying what
+                    // it got is a test someone has to debug.
+                    rt(span, format!("assert_eq failed: got {}, expected {}", a[0].display(), a[1].display()))
                 }
             }
             _ => rt(span, format!("unknown function `{name}`")),
@@ -2789,12 +3043,110 @@ fn binop(op: &BinOp, a: Value, b: Value, span: Span) -> R<Value> {
     })
 }
 
-/// Call a native (C ABI) function. Supported signatures: up to 3 parameters,
-/// all `int` (i64) or all `float` (f64); return `int`, `float` or `void`... any
-/// other shape is rejected at call time.
-#[cfg(feature = "ffi")]
+/// Call a native (C ABI) function.
+///
+/// What crosses: `number` as a C `long` (64-bit), `float` as `double`, and
+/// `boolean` as an `int` holding 0 or 1. A `string` does not cross yet: a midad
+/// string is a reference-counted object, not a `char *`, so the checker refuses
+/// one in an extern signature instead of passing a pointer that would be wrong.
+///
+/// A bridge with no library names a symbol the build linked into the program,
+/// so it is resolved against the process image. Anything else opens the library
+/// the declaration named.
+#[cfg(all(feature = "ffi", unix))]
 #[allow(unsafe_code)]
 pub(crate) fn ffi_call(n: &NativeBridge<'_>, a: &[Value], span: Span) -> R<Value> {
+    if a.len() != n.params.len() {
+        return rt(span, format!("`{}` takes {} argument(s)", n.name, n.params.len()));
+    }
+    if n.params.len() > 3 {
+        return rt(span, format!("`{}` takes more than 3 arguments, which a native call does not support", n.name));
+    }
+    /// One argument as the ABI carries it: the integer class or the float class.
+    #[derive(Clone, Copy)]
+    enum Abi {
+        I(i64),
+        F(f64),
+    }
+    let mut av = Vec::with_capacity(a.len());
+    for (v, t) in a.iter().zip(&n.params) {
+        av.push(match (v, t) {
+            (Value::Int(x), Type::Int) => Abi::I(*x),
+            (Value::Bool(b), Type::Bool) => Abi::I(*b as i64),
+            (Value::Float(f), Type::Float) => Abi::F(*f),
+            _ => return rt(span, format!("`{}`: argument type mismatch", n.name)),
+        });
+    }
+    // SAFETY: the program declared this signature and granted `ffi`; a wrong
+    // declaration is undefined behavior in the callee, as in any FFI.
+    unsafe {
+        let handle = if n.lib.is_empty() {
+            libloading::os::unix::Library::this()
+        } else {
+            libloading::os::unix::Library::new(n.lib)
+                .map_err(|e| RuntimeError { message: format!("cannot load `{}`: {e}", n.lib), span })?
+        };
+        let sym = n.symbol.as_bytes();
+        let missing = |e: libloading::Error| RuntimeError { message: format!("`{}`: {e}", n.symbol), span };
+        // Integers and floats travel in different registers, so the call's own
+        // type is the shape of its arguments: one arm per class pattern, with
+        // the return type chosen inside. A boolean is an `int` on the way out,
+        // which is read as an i32 and normalised, so a callee that leaves the
+        // high half of the register set cannot turn `true` into `false`.
+        macro_rules! shape {
+            ([$($p:ty),*], [$($x:expr),*]) => {{
+                match n.ret {
+                    Type::Float => {
+                        let f: libloading::os::unix::Symbol<unsafe extern "C" fn($($p),*) -> f64> = handle.get(sym).map_err(missing)?;
+                        Value::Float((*f)($($x),*))
+                    }
+                    Type::Bool => {
+                        let f: libloading::os::unix::Symbol<unsafe extern "C" fn($($p),*) -> i32> = handle.get(sym).map_err(missing)?;
+                        Value::Bool((*f)($($x),*) != 0)
+                    }
+                    Type::Void => {
+                        let f: libloading::os::unix::Symbol<unsafe extern "C" fn($($p),*)> = handle.get(sym).map_err(missing)?;
+                        (*f)($($x),*);
+                        Value::Null
+                    }
+                    _ => {
+                        let f: libloading::os::unix::Symbol<unsafe extern "C" fn($($p),*) -> i64> = handle.get(sym).map_err(missing)?;
+                        Value::Int((*f)($($x),*))
+                    }
+                }
+            }};
+        }
+        Ok(match &av[..] {
+            [] => shape!([], []),
+            [Abi::I(x)] => shape!([i64], [*x]),
+            [Abi::F(x)] => shape!([f64], [*x]),
+            [Abi::I(x), Abi::I(y)] => shape!([i64, i64], [*x, *y]),
+            [Abi::I(x), Abi::F(y)] => shape!([i64, f64], [*x, *y]),
+            [Abi::F(x), Abi::I(y)] => shape!([f64, i64], [*x, *y]),
+            [Abi::F(x), Abi::F(y)] => shape!([f64, f64], [*x, *y]),
+            [Abi::I(x), Abi::I(y), Abi::I(z)] => shape!([i64, i64, i64], [*x, *y, *z]),
+            [Abi::I(x), Abi::I(y), Abi::F(z)] => shape!([i64, i64, f64], [*x, *y, *z]),
+            [Abi::I(x), Abi::F(y), Abi::I(z)] => shape!([i64, f64, i64], [*x, *y, *z]),
+            [Abi::I(x), Abi::F(y), Abi::F(z)] => shape!([i64, f64, f64], [*x, *y, *z]),
+            [Abi::F(x), Abi::I(y), Abi::I(z)] => shape!([f64, i64, i64], [*x, *y, *z]),
+            [Abi::F(x), Abi::I(y), Abi::F(z)] => shape!([f64, i64, f64], [*x, *y, *z]),
+            [Abi::F(x), Abi::F(y), Abi::I(z)] => shape!([f64, f64, i64], [*x, *y, *z]),
+            [Abi::F(x), Abi::F(y), Abi::F(z)] => shape!([f64, f64, f64], [*x, *y, *z]),
+            _ => return rt(span, format!("`{}`: unsupported native signature", n.name)),
+        })
+    }
+}
+
+/// The same call where the process image cannot be searched for a linked
+/// symbol: the interpreter resolves an `extern "C"` declaration only on a unix
+/// host, where the build's `RTLD_GLOBAL` objects are in the global scope. A
+/// program built with `--backend c` calls the symbol directly instead.
+#[cfg(all(feature = "ffi", not(unix)))]
+#[allow(unsafe_code)]
+pub(crate) fn ffi_call(n: &NativeBridge<'_>, a: &[Value], span: Span) -> R<Value> {
+    if n.lib.is_empty() {
+        return rt(span, format!("`{}` is a linked symbol, which the interpreter resolves only on a unix host: build with --backend c", n.name));
+    }
     if a.len() != n.params.len() {
         return rt(span, format!("`{}` takes {} argument(s)", n.name, n.params.len()));
     }
@@ -2844,9 +3196,10 @@ pub(crate) fn ffi_call(n: &NativeBridge<'_>, a: &[Value], span: Span) -> R<Value
 }
 
 /// The same call in a build that cannot load a native library: a browser has no
-/// shared object to load, so the call is refused by name rather than cut from
-/// the language.
+/// shared object to load and no process image to search, so the call is refused
+/// by name rather than cut from the language.
 #[cfg(not(feature = "ffi"))]
 pub(crate) fn ffi_call(n: &NativeBridge<'_>, _a: &[Value], span: Span) -> R<Value> {
-    rt(span, format!("native library `{}` is not available in this build: it cannot load one", n.lib))
+    let what = if n.lib.is_empty() { format!("linked symbol `{}`", n.symbol) } else { format!("native library `{}`", n.lib) };
+    rt(span, format!("{what} is not available in this build: it has no ffi support"))
 }

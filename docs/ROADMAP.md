@@ -14,12 +14,20 @@ project owner sent after it.
 2. **Records.** A map with string keys is the only record type today. A `type`
    block, checked, compiled to a fixed layout. (A `types` fence exists; it does
    not give records a fixed native layout.)
-3. **`test` blocks and `midad test`**, so a library ships its tests with its code.
+3. **`test` blocks and `midad test`**: built, so a library ships its tests with
+   its code. A file carries `test:NAME` blocks, `midad test` runs them with
+   `assert`/`assert_eq`, and an import keeps the tests of the file it imports.
+   What is left: the checker does not type-check a test body, and there is no
+   setup, teardown, filter or parallel run.
 4. **Function values and closures**, for `map`/`filter` helpers and middleware.
 5. **Error values with a payload type** (`result<number, string>`); today
    `option` and `result` carry no payload type.
-6. **Package versioning**: a lockfile with source URL, version and hash, and
-   `midad vendor --update`. Today `midad vendor` records fingerprints only.
+6. **A package manager above the lockfile**: publishing, package names and
+   version resolution. [DEPENDENCIES.md](DEPENDENCIES.md) now records what a
+   project vendored: `midad.lock` holds the source, the version, the commit and
+   the sha256 of every file, `midad vendor --update` refreshes a dependency from
+   its source, and `midad check` refuses a copy that does not match. There is
+   still no registry, no publishing and nothing that resolves versions.
 7. Formatting control (`pad`, precision), time zones, decimals for money.
 8. A debugger story: `--trace` with spans, a step-limit flag.
 
@@ -29,8 +37,10 @@ project owner sent after it.
   and spans, and print as text. `midad check --json` answers the same
   diagnostics as JSON, with the code, the span, the message, the two sides of a
   mismatch where the checker knows them, and the fix, and `midad explain CODE
-  --json` answers one code the same way. What is not built is an editor
-  protocol on top of them: there is no LSP server.
+  --json` answers one code the same way. A language server publishes them in an
+  editor: `crates/midad-lsp` speaks LSP on stdio and pushes the diagnostics for
+  the file being edited ([EDITORS.md](EDITORS.md)). Completion, hover and code
+  actions on top of them are not built.
 
 ## Safety and resource limits
 
@@ -121,8 +131,8 @@ concurrency, thread-safe shared state, message passing, cancellation, timeouts,
 determinism where possible, kept simple enough for a person or a model to follow.
 Today `par` is the only construct and the interpreter runs it serially.
 
-**Developer ecosystem.** Priority high: language server (paused for now by the
-project owner), VS Code extension, debugger, package manager with source, version
+**Developer ecosystem.** Priority high: language server (diagnostics only:
+`crates/midad-lsp`), a VS Code client for it and a marketplace extension, debugger, package manager with source, version
 and hash verification, dependency lockfile, testing framework, AI coding
 integration. Priority medium: profiler, documentation generator.
 
@@ -169,7 +179,7 @@ What that means concretely, in the order the work goes:
 
 1. **Structured diagnostics.** Every refusal carries a stable code, a place, the
    two sides of the mismatch and the fix, in a shape a program reads.
-   *Built:* `midad check --json`, `docs/DIAGNOSTICS.md` for all 103 codes, and a
+   *Built:* `midad check --json`, `docs/DIAGNOSTICS.md` for all 104 codes, and a
    test that fails if a code is emitted and not documented. *Next:* the same for
    `build` and `run`, and `expected`/`actual` filled at the rest of the
    type-level codes.

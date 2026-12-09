@@ -44,11 +44,10 @@ loads with `dlopen` at the first `db.open`.
 
 ## Which platforms does midad run on?
 
-The release matrix has four targets: x86_64 and aarch64 Linux on glibc, and
-Apple silicon and Intel macOS. Each release ships a `.tar.gz` and a `.sha256`
-for every one of them. There is no Windows target in the matrix. From source,
-midad builds with Rust stable on any of those platforms, and the
-[install page](getting-started/install.md) has the commands.
+The release matrix builds for {{platforms}}.{{platforms_gap}} Each release ships a
+`.tar.gz` and a `.sha256` for every target it builds. There is no Windows target
+in the matrix. From source, midad builds with Rust stable on any of those
+platforms, and the [install page](getting-started/install.md) has the commands.
 
 ## How do permissions work in midad?
 

@@ -1,9 +1,9 @@
 ---
 title: midad-web
-description: The web library that ships with midad: six modules for requests, responses, validation, sessions, passwords and views, and a demo app the build serves.
+description: The web library that ships with midad: eight modules for requests, responses, validation, sessions, passwords, views and calling another service, and a demo app the build serves.
 ---
 
-`lib/midad-web` is a web framework written in midad, for midad. It is six
+`lib/midad-web` is a web framework written in midad, for midad. It is eight
 modules and a demo, and it exists to answer one question: what does an app look
 like when the language is the framework?
 
@@ -18,8 +18,10 @@ renders its own file from the repository.
 | `session` | cookies, a signed session id, and its age | [Sessions and cookies](session.md) |
 | `passwords` | password hashing and the session-id format | [Passwords](passwords.md) |
 | `view` | escaping, a page layout, a list | [Views and escaping](view.md) |
+| `client` | calling another service, with the reason a call failed | [Calling another service](client.md) |
+| `answer` | the body, the reason, and one path into a JSON answer | [Reading an answer](answer.md) |
 
-[A demo app](demo.md) is the seventh file: six routes and one piece of state,
+[A demo app](demo.md) is the ninth file: six routes and one piece of state,
 served by the build on every run of this site, with the responses asserted.
 
 [Uploads](uploads.md) is not a module: `upload` is a builtin. That page covers

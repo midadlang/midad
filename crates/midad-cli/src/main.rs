@@ -1,3 +1,4 @@
+mod lockfile;
 mod new;
 #[cfg(feature = "native-handlers")]
 mod progress;
@@ -177,8 +178,64 @@ fn diag_json(sources: &Sources, d: &Diagnostic) -> serde_json::Value {
     })
 }
 
-fn print_check_json(sources: &Sources, diags: &[Diagnostic], drift: &[String]) {
+/// The value of `--flag value` in `args`.
+fn flag_value(args: &[String], flag: &str) -> Option<String> {
+    let i = args.iter().position(|a| a == flag)?;
+    args.get(i + 1).cloned()
+}
+
+/// The first argument that is neither a flag nor the value of one. `midad vendor`
+/// takes a library there and `--update` takes the dependency to refresh there,
+/// so the two forms share the reader.
+fn positional(args: &[String], value_flags: &[&str]) -> Option<String> {
+    let mut skip = false;
+    for a in args {
+        if skip {
+            skip = false;
+            continue;
+        }
+        if value_flags.contains(&a.as_str()) {
+            skip = true;
+            continue;
+        }
+        if a.starts_with('-') {
+            continue;
+        }
+        return Some(a.clone());
+    }
+    None
+}
+
+/// What `midad vendor` did goes to stdout; what it wants to warn about goes to
+/// stderr, where a script that reads the answer does not have to parse it.
+fn report_vendor(report: vendor::Report) {
+    outln!("{}", report.message);
+    for w in report.warnings {
+        eprintln!("warning: {w}");
+    }
+}
+
+fn print_check_json(sources: &Sources, diags: &[Diagnostic], lock: &[vendor::Problem], drift: &[String]) {
     let mut items: Vec<serde_json::Value> = diags.iter().map(|d| diag_json(sources, d)).collect();
+    // A vendored copy that disagrees with `midad.lock` is `E0405`, a
+    // project-level error with no place in a program: the code says what class
+    // of problem it is, and the file it names and the command in `fix` are what
+    // a reader acts on.
+    for p in lock {
+        items.push(serde_json::json!({
+            "code": "E0405",
+            "severity": "error",
+            "message": p.message.clone(),
+            "file": p.file.clone(),
+            "line": serde_json::Value::Null,
+            "column": serde_json::Value::Null,
+            "end_line": serde_json::Value::Null,
+            "end_column": serde_json::Value::Null,
+            "expected": serde_json::Value::Null,
+            "actual": serde_json::Value::Null,
+            "fix": p.help.clone(),
+        }));
+    }
     for msg in drift {
         items.push(serde_json::json!({
             "code": "W003",
@@ -680,6 +737,76 @@ fn markdown_under(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// The one key a manifest needs. Written by hand rather than pulling a TOML
 /// parser in for it: `[project]` followed by `entry = "main.md"`.
+/// `request_budget_ms` under `[serve]` in a project's `midad.toml`: how long one
+/// request may hold the runtime, in milliseconds. Absent means the default.
+fn manifest_request_budget(root: &Path) -> Option<u64> {
+    let text = std::fs::read_to_string(root.join("midad.toml")).ok()?;
+    let mut in_serve = false;
+    for line in text.lines() {
+        let l = line.trim();
+        if l.starts_with('[') {
+            in_serve = l == "[serve]";
+            continue;
+        }
+        if !in_serve {
+            continue;
+        }
+        if let Some(v) = l.strip_prefix("request_budget_ms") {
+            let v = v.trim_start().strip_prefix('=')?.trim();
+            return v.parse().ok();
+        }
+    }
+    None
+}
+
+/// Where a build writes when `-o` is not given. A file path loses its `.md`
+/// extension, which is what every caller passed before projects were built by
+/// directory. A directory has no name of its own, so `midad build . --native-all`
+/// used to hand the directory to the linker as the output and failed with
+/// `cannot open output file .: Is a directory`; the name now comes from
+/// `[project] name` in `midad.toml`, or from the entry file's stem when the
+/// manifest names no project, and the binary lands inside the directory.
+fn default_output(path: &str) -> String {
+    let p = Path::new(path);
+    if !p.is_dir() {
+        return path.trim_end_matches(".md").to_string();
+    }
+    let manifest = std::fs::read_to_string(p.join("midad.toml")).ok();
+    let name = manifest
+        .as_deref()
+        .and_then(manifest_name)
+        .or_else(|| {
+            manifest
+                .as_deref()
+                .and_then(manifest_entry)
+                .map(|e| Path::new(&e).file_stem().and_then(|s| s.to_str()).unwrap_or("main").to_string())
+        })
+        .or_else(|| p.file_name().and_then(|s| s.to_str()).map(str::to_string))
+        .unwrap_or_else(|| "program".to_string());
+    p.join(name).to_string_lossy().to_string()
+}
+
+/// `name` under `[project]`, the same hand-written reading as `entry`.
+fn manifest_name(text: &str) -> Option<String> {
+    let mut in_project = false;
+    for line in text.lines() {
+        let l = line.trim();
+        if l.starts_with('[') {
+            in_project = l == "[project]";
+            continue;
+        }
+        if !in_project {
+            continue;
+        }
+        if let Some(v) = l.strip_prefix("name") {
+            let v = v.trim_start().strip_prefix('=')?.trim();
+            let v = v.strip_prefix('"').and_then(|v| v.strip_suffix('"')).or_else(|| v.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))?;
+            return Some(v.to_string());
+        }
+    }
+    None
+}
+
 fn manifest_entry(text: &str) -> Option<String> {
     let mut in_project = false;
     for line in text.lines() {
@@ -717,9 +844,13 @@ const USAGE: &str = "usage:
                                         --watch re-runs the program when a
                                         .md file next to it changes; --json
                                         prints one object, program output in it
-  midad build <file.md> [-o OUT] [--json]  bundle interpreter + source into one executable
-  midad build <file.md> --native FN [-o OUT]   AOT-compile function FN to a native executable
-  midad build <file.md> --native-all [-o OUT] [--backend auto|c|cranelift]
+  midad test  <file.md|dir> [--json]    run the `test` blocks: one line per test
+                                        and a count, exit 1 if any failed
+  midad build <file.md|dir> [-o OUT] [--json]
+                                        bundle interpreter + source into one executable
+  midad build <file.md|dir> --native FN [-o OUT]
+                                        AOT-compile function FN to a native executable
+  midad build <file.md|dir> --native-all [-o OUT] [--backend auto|c|cranelift]
                                       AOT-compile the whole program (exec + functions);
                                       auto uses C when available, else Cranelift
   midad fmt   <path> [--check|--stdout]  a file, or a directory (every .md under it)
@@ -728,8 +859,12 @@ const USAGE: &str = "usage:
   midad spec [--json]                   the language: types, every builtin with
                                         its types, the operators, the layout
   midad ast   <file.md>                 dump the AST
-  midad vendor <dir> [--into DIR]       copy a library's .md files into a project
-                                        and record what was copied (default lib/<name>)
+  midad vendor <src> [--into DIR] [--version V]
+                                        copy a library's .md files in, and record
+                                        it in midad.lock (default lib/<name>)
+  midad vendor --update [DIR] [--version V]
+                                        refresh what midad.lock records, from the
+                                        source each dependency came from
   midad new   <dir>                     write a project that runs, into a new directory";
 
 /// Returns the embedded program if this executable carries one.
@@ -896,17 +1031,29 @@ fn real_main() -> ExitCode {
     // `vendor` takes a library directory, not a program, so it runs before the
     // entry file is resolved: there is no entry file to resolve.
     if cmd == "vendor" {
-        let src = match rest.first() {
-            Some(s) => s.as_str(),
-            None => {
-                eprintln!("{USAGE}");
-                return ExitCode::from(2);
-            }
+        let update = rest.iter().any(|a| a == "--update");
+        let version = flag_value(rest, "--version");
+        if update {
+            let target = positional(rest, &["--version"]);
+            return match vendor::update(target.as_deref(), version.as_deref()) {
+                Ok(report) => {
+                    report_vendor(report);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        let Some(src) = positional(rest, &["--into", "--version"]) else {
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
         };
-        let into = rest.iter().position(|a| a == "--into").and_then(|i| rest.get(i + 1)).map(String::as_str);
-        return match vendor::vendor(src, into) {
-            Ok(msg) => {
-                outln!("{msg}");
+        let into = flag_value(rest, "--into");
+        return match vendor::vendor(&src, into.as_deref(), version.as_deref()) {
+            Ok(report) => {
+                report_vendor(report);
                 ExitCode::SUCCESS
             }
             Err(e) => {
@@ -938,7 +1085,7 @@ fn real_main() -> ExitCode {
             let (sources, import_diags) = project::load(&entry);
             if !import_diags.is_empty() {
                 if as_json {
-                    print_check_json(&sources, &import_diags, &[]);
+                    print_check_json(&sources, &import_diags, &[], &[]);
                 } else {
                     for d in &import_diags {
                         report_diag(&sources, d);
@@ -951,17 +1098,23 @@ fn real_main() -> ExitCode {
             let root = project::root_of(&entry);
             let mut all = diags;
             all.extend(project::lint(&sources, &root));
-            let errors = all.iter().filter(|d| !d.is_warning()).count();
+            let diag_errors = all.iter().filter(|d| !d.is_warning()).count();
             // A vendored copy that no longer matches what was vendored is the
             // one thing a project with no package manager cannot see for
-            // itself, so `check` says it.
-            let drift = vendor::drift(&root);
-            let warnings = all.len() - errors + drift.len();
+            // itself, so `check` says it: a warning for a copy nothing records,
+            // and a refusal for a copy `midad.lock` records and disagrees with.
+            let (lock_problems, drift) = vendor::audit(&root);
+            let errors = diag_errors + lock_problems.len();
+            let warnings = all.len() - diag_errors + drift.len();
             if as_json {
-                print_check_json(&sources, &all, &drift);
+                print_check_json(&sources, &all, &lock_problems, &drift);
             } else {
                 for d in &all {
                     report_diag(&sources, d);
+                }
+                for p in &lock_problems {
+                    eprintln!("error: E0405: {}", p.message);
+                    eprintln!("  help: {}", p.help);
                 }
                 for msg in &drift {
                     eprintln!("W003: {msg}");
@@ -1102,6 +1255,28 @@ fn real_main() -> ExitCode {
             let sources: &'static Sources = Box::leak(Box::new(sources));
             run(sources, flags, rep)
         }
+        "test" => {
+            let json = flags.iter().any(|f| f == "--json");
+            let (sources, import_diags) = project::load(&entry);
+            let mut rep = if json { Some(CmdReport::new("test", sources.files.len())) } else { None };
+            if !import_diags.is_empty() {
+                for d in &import_diags {
+                    match rep.as_mut() {
+                        Some(r) => r.diag(&sources, d),
+                        None => report_diag(&sources, d),
+                    }
+                }
+                return match rep {
+                    Some(mut r) => r.finish(1),
+                    None => {
+                        eprintln!("{} error(s); not running any test", import_diags.len());
+                        ExitCode::FAILURE
+                    }
+                };
+            }
+            let sources: &'static Sources = Box::leak(Box::new(sources));
+            test(sources, rep)
+        }
         "build" => {
             let json = flags.iter().any(|f| f == "--json");
             let (sources, import_diags) = project::load(&entry);
@@ -1130,6 +1305,103 @@ fn real_main() -> ExitCode {
     }
 }
 
+fn test(sources: &'static Sources, mut rep: Option<CmdReport>) -> ExitCode {
+    let (prog, diags) = project::analyze(sources);
+    // The same lints `run` applies: a program that cannot run cannot be tested,
+    // and a warning that would be printed by `run` is printed here too.
+    let root = sources.files.get(sources.entry).map(|f| project::root_of(&f.path)).unwrap_or_else(|| PathBuf::from("."));
+    let mut diags = diags;
+    diags.extend(project::lint(sources, &root));
+    // `midad test` does not run the program, so the rule that asks a program for
+    // something to run does not apply to it: a file whose only content is tests
+    // is a library, and running its tests is the whole point. Every other
+    // diagnostic stands, including whatever the checker learns to say about a
+    // test's body.
+    diags.retain(|d| d.code != "E0222");
+    for d in &diags {
+        match rep.as_mut() {
+            Some(r) => r.diag(sources, d),
+            None => report_diag(sources, d),
+        }
+    }
+    if let Some(r) = rep.as_mut() {
+        r.at("check");
+    }
+    let errors = diags.iter().filter(|d| !d.is_warning()).count();
+    let prog = match (prog, errors) {
+        (Some(p), 0) => p,
+        _ => {
+            return match rep {
+                Some(mut r) => r.finish(1),
+                None => {
+                    eprintln!("{errors} error(s); not running any test");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+    };
+    let shown = sources.files.get(sources.entry).map(|f| f.path.display().to_string()).unwrap_or_default();
+    if prog.tests.is_empty() {
+        // Not an error: a project with no tests is a project, and a runner that
+        // failed on it would make `midad test` unusable before the first test is
+        // written. It says so instead of printing nothing.
+        return done(
+            rep,
+            "test",
+            vec![("tests", serde_json::json!([])), ("passed", serde_json::json!(0)), ("failed", serde_json::json!(0))],
+            Some(format!("{shown}: no test blocks")),
+            0,
+        );
+    }
+    let prog: &'static midad_core::ast::Program<'static> = Box::leak(Box::new(prog));
+    let outcomes = midad_core::testrun::run(prog, sources, RUN_FUEL, run_budget());
+    let passed = outcomes.iter().filter(|o| o.ok).count();
+    let failed = outcomes.len() - passed;
+    if rep.is_none() {
+        for o in &outcomes {
+            outln!("{}  {}  {}:{}", if o.ok { "ok  " } else { "FAIL" }, o.name, o.file, o.line);
+            if let Some(f) = &o.failure {
+                outln!("      {}", f.message);
+                if f.file != o.file || f.line != o.line {
+                    outln!("      at {}:{}", f.file, f.line);
+                }
+            }
+            if !o.ok {
+                for line in o.output.lines() {
+                    outln!("      | {line}");
+                }
+            }
+        }
+        if failed == 0 {
+            outln!("{passed} passed");
+        } else {
+            outln!("{passed} passed, {failed} failed");
+        }
+    }
+    let tests: Vec<serde_json::Value> = outcomes
+        .iter()
+        .map(|o| {
+            serde_json::json!({
+                "name": o.name,
+                "file": o.file,
+                "line": o.line,
+                "ok": o.ok,
+                "message": o.failure.as_ref().map(|f| f.message.clone()),
+                "failure_file": o.failure.as_ref().map(|f| f.file.clone()),
+                "failure_line": o.failure.as_ref().map(|f| f.line),
+                "output": o.output,
+            })
+        })
+        .collect();
+    done(
+        rep,
+        "test",
+        vec![("tests", serde_json::json!(tests)), ("passed", serde_json::json!(passed)), ("failed", serde_json::json!(failed))],
+        None,
+        if failed == 0 { 0 } else { 1 },
+    )
+}
+
 fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdReport>) -> ExitCode {
     let (prog, diags) = project::analyze(sources);
     for d in &diags {
@@ -1149,7 +1421,12 @@ fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdRep
             None => ExitCode::FAILURE,
         };
     }
-    let out = flags.iter().position(|f| f == "-o").and_then(|i| flags.get(i + 1)).cloned().unwrap_or_else(|| path.trim_end_matches(".md").to_string());
+    let out = flags
+        .iter()
+        .position(|f| f == "-o")
+        .and_then(|i| flags.get(i + 1))
+        .cloned()
+        .unwrap_or_else(|| default_output(path));
     // Everything past this point is the long, silent half of a build: emitting
     // C, running `cc`, linking. The line is what says it is still working.
     // Held until the function returns; dropping it erases the line.
@@ -1184,12 +1461,12 @@ fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdRep
                     Err(midad_native::NativeError::Unsupported(why)) => bail(
                         rep,
                         format!(
-                            "the C backend does not cover this program ({why}); `--native-all` without `--backend` tries the Cranelift fallback, and `midad run` runs it in the interpreter"
+                            "no native build for this program: the C backend does not cover it: {why}; `--native-all` without `--backend` tries Cranelift, and `midad run` runs it in the interpreter"
                         ),
                         None,
                         1,
                     ),
-                    Err(e) => bail(rep, format!("c backend failed: {e}"), None, 1),
+                    Err(e) => bail(rep, format!("the C backend could not build it: {e}"), None, 1),
                 };
             }
             "cranelift" | "clif" => {}
@@ -1217,7 +1494,7 @@ fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdRep
                             Ok(()) => {
                                 if let Some(r) = rep.as_mut() {
                                     r.note(format!(
-                                        "the C backend does not cover this program ({why}); the Cranelift backend built it"
+                                        "the C backend does not cover this program: {why}; the Cranelift backend built it"
                                     ));
                                 }
                                 done(
@@ -1228,7 +1505,7 @@ fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdRep
                                         ("backend", serde_json::json!("cranelift")),
                                     ],
                                     Some(format!(
-                                        "built {out} (native executable via Cranelift; the C backend does not cover this program: {why})"
+                                        "built {out} (native executable via Cranelift; the C backend does not cover it: {why})"
                                     )),
                                     0,
                                 )
@@ -1236,7 +1513,7 @@ fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdRep
                             Err(e) => bail(
                                 rep,
                                 format!(
-                                    "no native build for this program: the C backend does not cover it ({why}), and the Cranelift backend refused it too ({e}); `midad run` runs it in the interpreter"
+                                    "no native build for this program: the C backend does not cover it: {why}; the Cranelift backend refused it too: {e}; `midad run` runs it in the interpreter"
                                 ),
                                 None,
                                 1,
@@ -1244,7 +1521,7 @@ fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdRep
                         };
                     }
                     Err(e) => {
-                        return bail(rep, format!("c backend failed: {e}"), None, 1);
+                        return bail(rep, format!("the C backend could not build it: {e}"), None, 1);
                     }
                 }
             }
@@ -1264,6 +1541,14 @@ fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdRep
                 vec![("out", serde_json::json!(out)), ("backend", serde_json::json!("cranelift"))],
                 Some(format!("built {out} (native executable, whole program)")),
                 0,
+            ),
+            Err(midad_native::NativeError::Unsupported(why)) => bail(
+                rep,
+                format!(
+                    "no native build for this program: the Cranelift backend does not cover it: {why}; `midad run` runs it in the interpreter"
+                ),
+                None,
+                1,
             ),
             Err(e) => bail(rep, format!("native build failed: {e}"), None, 1),
         };
@@ -1286,6 +1571,12 @@ fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdRep
                 ],
                 Some(format!("built {out} (native executable)")),
                 0,
+            ),
+            Err(midad_native::NativeError::Unsupported(why)) => bail(
+                rep,
+                format!("no native build for `{entry}`: the Cranelift backend does not cover it: {why}"),
+                None,
+                1,
             ),
             Err(e) => bail(rep, format!("native build failed: {e}"), None, 1),
         };
@@ -1365,6 +1656,7 @@ fn run(sources: &'static Sources, flags: &[String], mut rep: Option<CmdReport>) 
     let mut listen_override: Option<String> = None;
     let mut native_handlers: Option<bool> = None;
     let mut no_limit = false;
+    let mut request_budget: Option<u64> = None;
     let mut positional: Vec<String> = vec![];
     let mut i = 0;
     while i < flags.len() {
@@ -1382,11 +1674,36 @@ fn run(sources: &'static Sources, flags: &[String], mut rep: Option<CmdReport>) 
         } else if flags[i] == "--no-limit" {
             no_limit = true;
             i += 1;
+        } else if flags[i] == "--request-budget" {
+            let Some(v) = flags.get(i + 1) else {
+                return bail(rep, "--request-budget needs a value in milliseconds, e.g. --request-budget 10000".to_string(), None, 2);
+            };
+            match v.parse::<u64>() {
+                Ok(ms) if ms > 0 => request_budget = Some(ms),
+                _ => {
+                    return bail(
+                        rep,
+                        format!("--request-budget {v} is not a number of milliseconds"),
+                        Some("write a whole number above zero, e.g. --request-budget 10000"),
+                        2,
+                    );
+                }
+            }
+            i += 2;
         } else {
             positional.push(flags[i].clone());
             i += 1;
         }
     }
+    // What one request may spend: the flag wins, then `[serve]
+    // request_budget_ms` in `midad.toml`, then the 2000 ms / 50M-step default.
+    let budget = match request_budget {
+        Some(ms) => serve::RequestBudget::from_ms(ms),
+        None => match manifest_request_budget(&root) {
+            Some(ms) => serve::RequestBudget::from_ms(ms),
+            None => serve::RequestBudget::default(),
+        },
+    };
     let mut rt = match Runtime::new(prog) {
         Ok(mut r) => {
             r.max_depth = max_depth();
@@ -1458,7 +1775,7 @@ fn run(sources: &'static Sources, flags: &[String], mut rep: Option<CmdReport>) 
         #[cfg(all(feature = "native-handlers", unix))]
         {
             let progress = progress::Progress::start("compiling route handlers");
-            let loaded = native_routes::load(prog);
+            let loaded = native_routes::load_with_budget(prog, budget);
             progress.finish();
             match loaded {
                 Ok(n) => {
@@ -1531,7 +1848,7 @@ fn run(sources: &'static Sources, flags: &[String], mut rep: Option<CmdReport>) 
         r.set("workers", serde_json::json!(extra.len() + 1));
         r.emit(true);
     }
-    match serve::serve(rt, extra, &addr, prog.front.static_dir.as_deref()) {
+    match serve::serve(rt, extra, &addr, prog.front.static_dir.as_deref(), budget) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e}");

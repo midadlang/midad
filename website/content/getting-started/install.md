@@ -22,14 +22,7 @@ C backend are one binary.
 
 ## Prebuilt archives
 
-Every release has four archives, each with a `.sha256` next to it:
-
-| archive | needs |
-| --- | --- |
-| `midad-x86_64-unknown-linux-gnu.tar.gz` | glibc 2.34 or newer (Ubuntu 22.04+, Debian 12+) |
-| `midad-aarch64-unknown-linux-gnu.tar.gz` | glibc 2.39 or newer (Ubuntu 24.04+) |
-| `midad-aarch64-apple-darwin.tar.gz` | macOS on Apple silicon |
-| `midad-x86_64-apple-darwin.tar.gz` | macOS on Intel |
+{{archives}}
 
 Download one from the [releases page](https://github.com/midadlang/midad/releases),
 unpack it, and put both files it holds on your `PATH`:

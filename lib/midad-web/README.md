@@ -1,6 +1,6 @@
 # midad-web
 
-A small web framework written in midad, for midad. It is six modules and a
+A small web framework written in midad, for midad. It is eight modules and a
 demo, and it exists to answer one question: what does an app look like when the
 language is the framework?
 
@@ -10,6 +10,8 @@ language is the framework?
     session.md     cookies, a signed session id, and its age
     validate.md    one sentence per bad field, in the framework's words
     view.md        escaping, a page layout, a list
+    client.md      calling another service, and the reason a call failed
+    answer.md      the body, the reason, and one path into a JSON answer
     demo.md        an app on top of them (midad run .)
 
 Every module is reached by name, because midad has modules now: a route says
@@ -81,6 +83,38 @@ A body is JSON (`content-type: application/json`) or a form
 the same `request.text(req, "title")` a JSON client does, with no JavaScript
 involved. A body of any other type is refused with a message naming the two the
 server reads.
+
+## Calling another service
+
+`client` is the other direction, a call out. `http_get` answers the body of a 2xx
+as text and `None` for everything else, so it cannot tell a `404` from a host
+that does not answer; `client.get` answers a typed `result`, and `answer` reads
+it without a cast:
+
+    client.get(url)               Ok({"url", "body"}) or Err({"code", "url", "message"})
+    client.get_json(url)          the same, with "value": the body parsed
+    client.post(url, body, type)  a POST, body as given
+    client.post_json(url, value)  a POST whose body is JSON, built from a map
+
+    answer.body(r)                the body of a success, "" otherwise
+    answer.code(r)                the reason a failure names, "" on a success
+    answer.message(r)             the sentence that goes with it
+    answer.value_at(r, "user.name")   one dotted path, no cast
+    answer.text_at / number_at / float_at / bool_at / list_at / count_at
+
+The codes are `empty-url`, `not-http`, `no-answer` and `not-json`. Two things it
+cannot report, and they are the same thing twice: **the status code and the
+headers.** A `404`, a `500`, a host that does not resolve and a redirect the
+runtime refuses are all `no-answer` here. That is the runtime's gap, recorded in
+`docs/ROADMAP.md`, and `send` inside `client.md` is the one function that
+changes when it closes.
+
+A URL that arrives as an argument is a computed target, so a program that
+imports `client` needs `net: ["*"]` (`E0300` otherwise, even if it never calls
+one), and a native build refuses that grant by name: an app that imports this
+module runs interpreted. A native app writes its own call with a literal host.
+
+`sh lib/midad-web/tests/run.sh` runs the client's tests against the demo app.
 
 ## Run it
 

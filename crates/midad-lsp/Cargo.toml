@@ -1,0 +1,22 @@
+[package]
+name = "midad-lsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords = ["language-server", "lsp", "editor", "midad"]
+categories.workspace = true
+readme = "README.md"
+description = "A language server for midad: the diagnostics `midad check` computes, published in the editor"
+
+[dependencies]
+# The checker, called as a library: `project::load`, `project::analyze` and
+# `project::lint` are the three calls `midad check` makes, so the server cannot
+# drift from the command. No process is spawned per keystroke.
+midad-core = { path = "../midad-core", version = "0.7.0" }
+serde_json = "1"
+
+[lints]
+workspace = true

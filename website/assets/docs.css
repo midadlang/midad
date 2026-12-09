@@ -399,6 +399,7 @@ article pre { margin: 0; max-width: 100%; overflow-x: auto; }
    nothing moves when YouTube answers. */
 .video-embed { margin: 18px 0 22px; }
 .video-embed iframe { display: block; width: 100%; aspect-ratio: 16 / 9; height: auto; border: 0; }
+.video-embed video { display: block; width: 100%; aspect-ratio: 16 / 9; height: auto; border: 0; background: #0d0f12; }
 
 figure.code {
   position: relative;

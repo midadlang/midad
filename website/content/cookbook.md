@@ -459,6 +459,7 @@ yet](limits.md) is the full list of what is not checked.
 
 ## A web app, not just routes
 
-[midad-web](web/index.md) is the web library that ships in the repository: six
-modules for requests, responses, validation, sessions, passwords and views, and a
+[midad-web](web/index.md) is the web library that ships in the repository: eight
+modules for requests, responses, validation, sessions, passwords, views and
+calling another service, and a
 demo app that the build serves on every run of this site.

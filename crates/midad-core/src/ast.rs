@@ -241,6 +241,8 @@ pub struct FunctionBlock<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct NativeBridge<'a> {
     pub name: &'a str,
+    /// The library a `native:` block names, or empty for an `extern "C" fn`,
+    /// whose symbol is linked into the program by the build.
     pub lib: &'a str,
     pub symbol: &'a str,
     pub params: Vec<Type>,
@@ -289,6 +291,17 @@ pub struct CommandBlock<'a> {
     pub span: Span,
 }
 
+/// A test: ```test:NAME```. The body is statements `midad test` runs, one
+/// fresh runtime per test, with the program's functions and its states as they
+/// are initialized. `midad run` never runs a test block and no backend compiles
+/// one: a test is a statement about a program, not part of it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TestBlock<'a> {
+    pub name: &'a str,
+    pub body: Vec<Stmt<'a>>,
+    pub span: Span,
+}
+
 /// HTML template: ```html:NAME```, rendered to a string by `html("NAME")`.
 /// The template language itself lives in `crate::html`.
 #[derive(Debug, Clone, PartialEq)]
@@ -332,6 +345,13 @@ pub struct Program<'a> {
     pub routes: Vec<RouteBlock<'a>>,
     pub commands: Vec<CommandBlock<'a>>,
     pub html: Vec<HtmlTemplate<'a>>,
+    /// `test:` blocks, from this file and from every file it imports: a
+    /// library ships its tests with its code.
+    ///
+    /// The checker does not type-check these bodies yet. When it does, the walk
+    /// belongs in `check.rs` beside the one over `commands`, and the two names
+    /// a test body may call are declared in `testrun::test_builtin`.
+    pub tests: Vec<TestBlock<'a>>,
     /// Names of `let`/`const` declarations that did not parse. The checker
     /// does not report their later uses as unknown variables: the parse error
     /// already said what is wrong, and a second error per use is noise.

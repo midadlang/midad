@@ -52,6 +52,7 @@ let s = "hello world";
 print(replace(s, "world", "midad"));
 print(str(contains(s, "world")));
 print(str(starts_with(s, "hello")));
+print(str(ends_with(s, "world")));
 print(substr(s, 0, 5));
 print(substr(s, 6, 5));
 let cs = chars("abc");
@@ -61,6 +62,7 @@ print(str(at(cs, 1)));
 
 ```output
 hello midad
+true
 true
 true
 hello
@@ -75,6 +77,29 @@ is a list. `replace` replaces every occurrence of a plain substring: it is not a
 pattern, because the language has no regular expressions. `chars` gives you the
 string as a list of one-character strings, which is how you walk text when you
 need to build something new rather than slice it.
+
+## Encoding for a URL
+
+````exec
+let q = url_encode("green tea & honey");
+print(q);
+print(url_decode(q));
+print(url_decode("a+b%20c"));
+````
+
+```output
+green%20tea%20%26%20honey
+green tea & honey
+a b c
+```
+
+`url_encode` leaves the unreserved set (`A-Z`, `a-z`, `0-9`, `-`, `_`, `.`, `~`)
+alone and writes every other byte of the UTF-8 form as `%XX`, uppercase, so a
+query string built by hand means what it says:
+`"/food?q=" + url_encode(term)`. `url_decode` is the inverse, and it reads `+`
+as a space because that is what a query string means by it. A `%` without two
+hex digits, or a run of escapes that is not valid UTF-8, stops the program
+rather than answering something else.
 
 ## Text into numbers, numbers into text
 
@@ -122,10 +147,8 @@ a list.
 The string surface is deliberately small, and it is honest to say where it
 stops:
 
-- **No `ends_with`.** `starts_with` exists; there is no suffix test, so write
-  one with `substr` and `len`, or compare the tail you sliced.
-- **No `index_of`, `lines`, `repeat`, `pad`, `trim_start` or `trim_end`.**
-  Splitting on `"\n"` and counting pieces is the usual substitute for `lines`.
+- **No `index_of`, `repeat`, `pad`, `trim_start` or `trim_end`.** A search in a
+  string or a list is a loop over `chars` or `at`.
 - **No slice on lists.** `substr` is for strings only; a list is read with `at`
   and `len`.
 - **No regex, no case folding beyond `upper`/`lower`, no locale.** `replace` and

@@ -277,16 +277,28 @@ A single-file program needs none of this and stays at the project root.
 There is no package manager. A library is a directory of `.md` files that import
 each other, and using it means copying it into your project:
 
-    $ midad vendor ~/src/midad-web --into lib/web
+    $ midad vendor ~/src/midad-web --into lib/web --version v0.7.0
     8 files vendored into lib/web from ~/src/midad-web
+    lib/web recorded in midad.lock at version v0.7.0
 
-That copies the `.md` files and writes `lib/web/.vendor`, a fingerprint of each
-file and the path it came from. `midad check` reads it back:
+That copies the `.md` files, writes `lib/web/.vendor` (a fingerprint of each file
+and the path it came from), and records the copy in `midad.lock` at the project
+root: the source, the version, the commit when there is one, and the sha256 of
+every file. `midad check` refuses a copy that no longer matches the lockfile:
 
     $ midad check .
-    W003: lib/web/view.md has changed since it was vendored from ~/src/midad-web:
-    run `midad vendor ~/src/midad-web --into lib/web` to refresh it, or delete
-    lib/web/.vendor if you meant to fork it
+    error: lib/web/view.md does not match midad.lock: recorded sha256:3f0a…,
+    found sha256:9c11…
+      help: run `midad vendor --update lib/web` to take the current bytes and
+            record them, or delete its block from midad.lock if you meant to
+            fork the copy
+    1 error(s), 0 warning(s)
+
+`midad vendor --update lib/web` re-reads one dependency from the source it came
+from, `--update` with no directory refreshes every dependency the lockfile
+records, and `--version` is how a dependency moves to a different version.
+[DEPENDENCIES.md](DEPENDENCIES.md) has the format, and what happens when the
+source changed under the same version.
 
 A fingerprint, not a signature: it notices accidental drift, which is the job,
 and it will not stop anyone who wants to forge it. Vendoring is flat (the

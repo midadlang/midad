@@ -106,6 +106,10 @@ def app_route_of(src):
     """
     if src == LAUNCH:
         return "/launch/"
+    if src.startswith("changelog/"):
+        if src == "changelog/index.md":
+            return "/changelog/"
+        return "/changelog/" + src[len("changelog/"):-3] + "/"
     if src.startswith("blog/"):
         if src == "blog/index.md":
             return "/blog/"
@@ -331,7 +335,9 @@ NAV = [
         ("getting-started/install.md", "Install"),
         ("getting-started/first-program.md", "Your first program"),
         ("playground.md", "Playground"),
+        ("demo.md", "Watch it run"),
         ("getting-started/project.md", "A project"),
+        ("tutorial/index.md", "Build a real program"),
         ("getting-started/deployment.md", "Deploying a site"),
         ("faq.md", "FAQ"),
         ("upgrading.md", "Upgrading from 0.1.x"),
@@ -379,6 +385,8 @@ NAV = [
         ("web/passwords.md", "Passwords"),
         ("web/view.md", "Views and escaping"),
         ("web/uploads.md", "Uploads"),
+        ("web/client.md", "Calling another service"),
+        ("web/answer.md", "Reading an answer"),
         ("web/demo.md", "A demo app"),
     ]),
     ("Reference", [
@@ -393,6 +401,7 @@ NAV = [
         ("cli/index.md", "Command overview"),
         ("cli/check.md", "midad check"),
         ("cli/run.md", "midad run"),
+        ("cli/test.md", "midad test"),
         ("cli/build.md", "midad build"),
         ("cli/fmt.md", "midad fmt"),
         ("cli/new.md", "midad new"),
@@ -420,7 +429,7 @@ GENERATED = {
     "reference/types.md", "reference/builtins.md", "reference/operators.md",
     "reference/layout.md", "reference/diagnostics.md", "cli/index.md",
     "limits.md", "readiness.md", "security.md", "releases/index.md",
-    "blog/index.md",
+    "blog/index.md", "changelog/index.md",
 } | set(RELEASE_SOURCES)
 
 # Pages that are a repository file rendered as it is. They are generated in the
@@ -641,8 +650,11 @@ class Builder:
 
     def all_sources(self):
         """Every page the site has, in the order it is written."""
-        sources = list(self.flat_nav()) + [(LAUNCH, "Launch"), ("blog/index.md", "Articles")]
-        return sources + [(post["src"], post["title"]) for post in blog_posts()]
+        sources = list(self.flat_nav()) + [(LAUNCH, "Launch"), ("blog/index.md", "Articles"),
+                                           ("changelog/index.md", "Changelog")]
+        return (sources
+                + [(post["src"], post["title"]) for post in blog_posts()]
+                + [(entry["src"], entry["title"]) for entry in changelog_entries()])
 
     def load_content(self):
         posts = blog_by_src()
@@ -657,6 +669,7 @@ class Builder:
             fm, body = split_frontmatter(text)
             # the version is written once, in the workspace Cargo.toml
             body = body.replace("{{version}}", VERSION)
+            body = fill_archives(body)
             body = fill_wasm_size(body)
             page.title = fm.get("title", src)
             page.description = fm.get("description", "")
@@ -747,11 +760,19 @@ class Builder:
                 fragments.append(self.example_error(page, code, expect, extra if extra.endswith(".md") else None))
             elif kind == "midad" and arg == "cmd":
                 cli_args = info[len("midad cmd"):].strip().split()
+                # `midad cmd report.md report notes.txt` names the program the way
+                # `midad run` does, so the frame shows the file a reader would
+                # have; with no leading .md the block keeps the numbered name.
+                name = None
+                if cli_args and cli_args[0].endswith(".md"):
+                    name, cli_args = cli_args[0], cli_args[1:]
                 expect = None
                 if idx + 1 < len(blocks) and blocks[idx + 1].group(2).strip() == "output":
                     expect = blocks[idx + 1].group(3)
                     idx += 1
-                fragments.append(self.example_run(page, code, expect, cli_args=cli_args))
+                fragments.append(self.example_run(page, code, expect, cli_args=cli_args, name=name,
+                                                  label=(f"midad run {' '.join([name] + cli_args)}" if name else None),
+                                                  reuse=bool(name) and not code.strip()))
             elif kind == "midad" and arg in ("project", "project-run"):
                 expect = None
                 if idx + 1 < len(blocks) and blocks[idx + 1].group(2).strip() == "output":
@@ -772,7 +793,11 @@ class Builder:
                     expect = blocks[idx + 1].group(3)
                     idx += 1
                 repo = extra if extra.endswith(".md") and "/" in extra else None
-                fragments.append(self.example_serve(page, code, requests, expect, repo_file=repo))
+                # A bare .md after `serve` names the program the way a reader
+                # would save it; a path with a slash is a repository file.
+                served_as = extra if extra.endswith(".md") and "/" not in extra else None
+                fragments.append(self.example_serve(page, code, requests, expect,
+                                                    repo_file=repo, name=served_as))
             elif kind == "lib":
                 # A file from this repository, copied into the example's working
                 # directory and shown exactly as it ships. The web library pages
@@ -814,16 +839,19 @@ class Builder:
         self.failures.append(f"{page.src}: {message}")
         return f'<div class="example-error">example failed: {esc(message)}</div>'
 
-    def example_run(self, page, code, expect, cli_args=None, name=None):
+    def example_run(self, page, code, expect, cli_args=None, name=None, label=None, reuse=False):
         page.examples += 1
         name = name or f"snippet-{page.examples}.md"
         target = page.work / name
-        target.write_text(code)
+        # A named block with no body runs the file the page already wrote, so a
+        # second command against the same program does not paste it again.
+        if not reuse:
+            target.write_text(code)
         try:
             rc, out, err = self.midad.run_file([name] + list(cli_args or []), page.work)
         except subprocess.TimeoutExpired:
             return self.fail(page, f"{name}: timed out")
-        shown = code_block(code, "midad-run", title=name)
+        shown = code_block(code, "midad-run", title=name) if code.strip() else ""
         if rc != 0:
             return shown + self.fail(page, f"{name} exited {rc}:\n{err.strip()[:800]}")
         got = normalize(out)
@@ -832,8 +860,8 @@ class Builder:
             if got != want:
                 return shown + self.fail(
                     page, f"{name}: output does not match the page.\n--- expected ---\n{want}\n--- actual ---\n{got}")
-        label = "output" if expect is not None else "output (checked by the build)"
-        return (shown + f'<figure class="output"><div class="label">{label}</div>'
+        label = label or ("output" if expect is not None else "output (checked by the build)")
+        return (shown + f'<figure class="output"><div class="label">{esc(label)}</div>'
                 f'<pre><code class="language-text">{esc(got)}</code></pre></figure>')
 
     def example_error(self, page, code, expect, name=None):
@@ -903,9 +931,9 @@ class Builder:
         return shown + (f'<figure class="output"><div class="label">{label}</div>'
                         f'<pre><code class="language-text">{esc(first)}</code></pre></figure>')
 
-    def example_serve(self, page, code, requests, expect, repo_file=None):
+    def example_serve(self, page, code, requests, expect, repo_file=None, name=None):
         page.examples += 1
-        name = f"serve-{page.examples}.md"
+        name = name or f"serve-{page.examples}.md"
         target = page.work / name
         if repo_file:
             source = ROOT / repo_file
@@ -932,6 +960,22 @@ class Builder:
                 return shown + self.fail(page, f"{name}: the server did not start on {addr}")
             for line in (requests or "").strip().splitlines():
                 if not line.strip():
+                    continue
+                if line.startswith("midad "):
+                    # `midad report.md remote`: run a program in this page's
+                    # working directory while the server is up. That is the only
+                    # way an HTTP client example is executed rather than shown:
+                    # a client needs a server in the same second, and pointing
+                    # one at a public URL would make the build depend on someone
+                    # else's host.
+                    cli = line.split()[1:]
+                    try:
+                        rc, out, err = self.midad.run_file(cli, page.work)
+                    except subprocess.TimeoutExpired:
+                        lines.append(f"$ midad run {' '.join(cli)} -> timed out")
+                        continue
+                    text = normalize(out if rc == 0 else (err or out))
+                    lines.append(f"$ midad run {' '.join(cli)}\n{text}")
                     continue
                 parts = line.split(None, 2)
                 method, path = parts[0], parts[1]
@@ -997,6 +1041,7 @@ class Builder:
             ROOT / "docs" / "READINESS-SCORE.md", "docs/READINESS-SCORE.md")
         self.generated["releases/index.md"] = page_releases(CHANGELOG_RELEASES)
         self.generated["blog/index.md"] = page_blog_index(blog_posts())
+        self.generated["changelog/index.md"] = page_changelog_index(changelog_entries())
         for release in CHANGELOG_RELEASES:
             self.generated[f"releases/{release_slug(release['version'])}.md"] = page_release(release)
         for row in codes["codes"]:
@@ -1068,6 +1113,7 @@ class Builder:
         self.search = search
         self.write_app_content(pages)
         self.write_landing_updates()
+        self.write_landing_archives()
         self.write_app_landing()
         (self.out / "404.html").write_text(self.not_found())
         self.search = search
@@ -1112,8 +1158,8 @@ class Builder:
                 "jsonld": app_jsonld(page.ld),
                 # the head the app writes: a section index is a website, a page of
                 # content is an article, and an article carries its own dates
-                "ogType": "website" if page.src in ("index.md", LAUNCH, "blog/index.md") else "article",
-                "fullTitle": (f"{page.title} - midad" if is_blog(page.src)
+                "ogType": "website" if page.src in ("index.md", LAUNCH, "blog/index.md", "changelog/index.md") else "article",
+                "fullTitle": (f"{page.title} - midad" if (is_blog(page.src) or is_changelog(page.src))
                               else f"{page.title} - midad docs"),
                 "published": page.date or None,
                 "modified": (page.updated or page.date) or None,
@@ -1207,6 +1253,10 @@ class Builder:
         """The closing note on the landing page: the last three releases."""
         write_landing_updates()
 
+    def write_landing_archives(self):
+        """The landing page's archive line, filled from the release workflow."""
+        write_landing_archives()
+
     def write_app_landing(self):
         """The landing page, cut into the pieces the Angular landing renders."""
         data = emit_app.landing_of((SITE_ROOT / "landing.html").read_text())
@@ -1223,6 +1273,8 @@ class Builder:
         if len(page.description) > 200:
             page.description = make_description(page.description)
         page.lastmod = SITE_DATE
+        if is_changelog(page.src) and page.date:
+            page.lastmod = page.date
         if is_blog(page.src):
             # an article's lastmod is the day it changed, not the day the language
             # last shipped: a sitemap that says every page moved on release day is
@@ -1316,6 +1368,12 @@ class Builder:
     def breadcrumbs(self, src):
         if src == LAUNCH:
             return [("midad", SITE_URL + "/"), ("Launch", None)]
+        if is_changelog(src):
+            trail = [("midad", SITE_URL + "/"), ("Changelog", SITE_URL + "/changelog/")]
+            if src == "changelog/index.md":
+                return trail
+            page = self.pages.get(src)
+            return trail + [(page.title if page else src, None)]
         if is_blog(src):
             trail = [("midad", SITE_URL + "/"), ("Articles", SITE_URL + "/blog/")]
             if src == "blog/index.md":
@@ -1357,6 +1415,8 @@ class Builder:
     def section_of(self, src):
         if src == LAUNCH:
             return "Launch"
+        if is_changelog(src):
+            return "Changelog"
         if is_blog(src):
             return "Blog"
         for section, items in NAV:
@@ -1368,6 +1428,8 @@ class Builder:
     def generated_title(self, src):
         if src == "blog/index.md":
             return "Articles"
+        if src == "changelog/index.md":
+            return "Changelog"
         if src == "releases/index.md":
             return "Releases"
         if src.startswith("releases/"):
@@ -1387,6 +1449,9 @@ class Builder:
         }[src]
 
     def generated_description(self, src):
+        if src == "changelog/index.md":
+            return ("What changed in midad, newest first: one entry per change a reader can "
+                    "act on, saying what changed, why it matters and what to do about it.")
         if src == "blog/index.md":
             return ("Writing about how midad is built: one article per decision that was hard, "
                     "each with the code it was made in and what it does not prove.")
@@ -1438,10 +1503,12 @@ class Builder:
         # is one string, computed once: an article is its own title, because a
         # reader who sees "- midad docs" on a dev.to copy has been told the wrong
         # site, and the docs are "- midad docs" because that is what they are.
-        full_title = f"{page.title} - midad" if is_blog(src) else f"{page.title} - midad docs"
-        og_type = "website" if src in ("index.md", LAUNCH, "blog/index.md") else "article"
+        full_title = (f"{page.title} - midad"
+                      if (is_blog(src) or is_changelog(src))
+                      else f"{page.title} - midad docs")
+        og_type = "website" if src in ("index.md", LAUNCH, "blog/index.md", "changelog/index.md") else "article"
         article_meta = ""
-        if is_blog(src) and page.date:
+        if (is_blog(src) or is_changelog(src)) and page.date:
             article_meta = (f'\n    <meta property="article:published_time" content="{page.date}">'
                             f'\n    <meta property="article:modified_time" content="{page.updated or page.date}">')
             if page.tags:
@@ -1497,6 +1564,7 @@ class Builder:
            aria-autocomplete="list" aria-label="Search the docs">
     <nav class="top-links" aria-label="Project">
       <a href="{SITE_URL}/">Home</a>
+      <a href="{SITE_URL}/changelog/">Changelog</a>
       <a href="{SITE_URL}/blog/">Articles</a>
       <a href="{REPO}">GitHub</a>
       <a href="{RELEASES}">Releases</a>
@@ -2175,6 +2243,160 @@ def first_line_of(body, limit=150):
     return ""
 
 
+RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
+
+# Which archives a release attaches is decided by the matrix in
+# .github/workflows/release.yml, so that file is the only list that cannot drift
+# from the release: a target commented out there is not offered on a page, and a
+# target added there appears without anyone editing prose. This table only says
+# what a reader needs for a target the matrix builds; a target with no line here
+# stops the build instead of shipping undescribed.
+ARCHIVE_NEEDS = {
+    "x86_64-unknown-linux-gnu": "glibc 2.34 or newer (Ubuntu 22.04+, Debian 12+)",
+    "aarch64-unknown-linux-gnu": "glibc 2.39 or newer (Ubuntu 24.04+)",
+    "x86_64-apple-darwin": "macOS on Intel",
+    "aarch64-apple-darwin": "macOS on Apple silicon",
+}
+
+# What the project means to ship, from docs/RELEASING.md. A target named here
+# that the matrix does not build is stated on the page as missing, which is how
+# the Apple silicon gap reaches a reader as a sentence and not as a silence.
+INTENDED_TARGETS = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
+
+FAMILY_ARCH = [
+    ("unknown-linux-gnu", "Linux", {"x86_64": "x86-64", "aarch64": "arm64"}),
+    ("apple-darwin", "macOS", {"x86_64": "Intel", "aarch64": "Apple silicon"}),
+]
+
+COUNT_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
+
+
+def release_archives():
+    """The target triples the release workflow builds, in the order it builds them."""
+    if not RELEASE_WORKFLOW.is_file():
+        sys.exit(f"no release workflow at {RELEASE_WORKFLOW}")
+    targets = []
+    for line in RELEASE_WORKFLOW.read_text().splitlines():
+        # a commented-out entry is a target this release does not build
+        if line.lstrip().startswith("#"):
+            continue
+        found = re.match(r"\s*target:\s*([A-Za-z0-9_.\-]+)\s*$", line)
+        if found:
+            targets.append(found.group(1))
+    if not targets:
+        sys.exit("release.yml: no matrix targets, so the archive list cannot be derived")
+    for target in targets:
+        if target not in ARCHIVE_NEEDS:
+            sys.exit(f"release.yml builds {target} and ARCHIVE_NEEDS has no line for it: "
+                     "say what a reader needs for that target")
+    return targets
+
+
+def archive_gap_targets(targets):
+    """The targets the project means to ship that this release does not carry."""
+    return [t for t in INTENDED_TARGETS if t not in targets]
+
+
+def archive_gap(targets):
+    """Those same missing targets, as the words a reader needs."""
+    return [ARCHIVE_NEEDS[t] for t in archive_gap_targets(targets)]
+
+
+def archive_platform_ar(target):
+    """A target as the Arabic line names it: macOS (Apple silicon)."""
+    for suffix, name, arches in FAMILY_ARCH:
+        if target.endswith(suffix) and target.split("-")[0] in arches:
+            return f"{name} ({arches[target.split('-')[0]]})"
+    return target
+
+
+def archive_families(targets, sep=", ", join=" and "):
+    """'Linux (x86-64, arm64) and macOS (Intel)', from the targets that exist."""
+    groups = []
+    for suffix, name, arches in FAMILY_ARCH:
+        present = [arches[t.split("-")[0]] for t in targets
+                   if t.endswith(suffix) and t.split("-")[0] in arches]
+        if present:
+            groups.append(f"{name} ({sep.join(present)})")
+    return join.join(groups)
+
+
+def archives_markdown(targets):
+    """The archive table a page prints, and the gap under it when there is one."""
+    count = COUNT_WORDS.get(len(targets), str(len(targets)))
+    rows = "\n".join(f"| `midad-{t}.tar.gz` | {ARCHIVE_NEEDS[t]} |" for t in targets)
+    text = (f"This release attaches {count} archives, each with a `.sha256` next to it:\n\n"
+            "| archive | needs |\n| --- | --- |\n" + rows)
+    gap = archive_gap(targets)
+    if gap:
+        verb = "has" if len(gap) == 1 else "have"
+        text += f"\n\n{', '.join(gap)} {verb} no archive in this release. Build from a checkout, below."
+    return text
+
+
+def fill_archives(body):
+    """Put the release's own archive list into the pages that print one."""
+    targets = release_archives()
+    gap = archive_gap(targets)
+    body = body.replace("{{archives}}", archives_markdown(targets))
+    body = body.replace("{{platforms}}", archive_families(targets))
+    body = body.replace("{{platforms_gap}}",
+                        f" {', '.join(gap)} has no archive in this release." if gap else "")
+    return body
+
+
+def landing_archives_html(targets):
+    """The landing page's archive line, in both languages, from the same list."""
+    href = f"{REPO}/releases/tag/v{VERSION}"
+    en = (f"Archives for {archive_families(targets)} on the "
+          f"<a href=\"{href}\">v{VERSION} release</a>, each with a <code>.sha256</code>.")
+    ar = (f"أرشيفات {archive_families(targets, sep=' و', join=' و')} على "
+          f"<a href=\"{href}\">إصدار v{VERSION}</a>، ومع كل أرشيف <code dir=\"ltr\">.sha256</code>.")
+    gap = archive_gap(targets)
+    if gap:
+        en += f" {', '.join(gap)} has no archive in this release."
+        ar += (" لا يوجد أرشيف لـ" + " و".join(archive_platform_ar(t)
+                                                 for t in archive_gap_targets(targets))
+               + " في هذا الإصدار.")
+    return ('<!-- archives:begin: written by build.py from .github/workflows/release.yml, '
+            'do not edit -->\n'
+            f'      <li class="prose"><span class="en">{en}</span>'
+            f'<span class="ar" lang="ar">{ar}</span></li>\n'
+            '      <!-- archives:end -->')
+
+
+def write_landing_archives():
+    """Fill the landing page's archive line, between markers, the way updates are."""
+    path = SITE_ROOT / "landing.html"
+    source = path.read_text()
+    pattern = re.compile(r"<!-- archives:begin.*?<!-- archives:end -->", re.S)
+    if not pattern.search(source):
+        sys.exit("landing.html has no archives markers for build.py to fill")
+    block = landing_archives_html(release_archives())
+    path.write_text(pattern.sub(lambda _: block, source))
+
+
+def release_macos_note(version):
+    """What a release page can say about macOS without guessing."""
+    if version != VERSION:
+        return ("The macOS archives, where a release has them, sit next to the Linux one on "
+                "that release's page.")
+    targets = release_archives()
+    macos = [f"<code>midad-{t}.tar.gz</code>" for t in targets if t.endswith("apple-darwin")]
+    if not macos:
+        return "This release attaches no macOS archive; the Linux archives are the only ones in it."
+    note = "This release also attaches " + " and ".join(macos) + "."
+    gap = archive_gap(targets)
+    if gap:
+        note += f" There is no {', '.join(gap)} archive in it."
+    return note
+
+
 def release_install_html(version):
     """The install command for one version, taken from the install page.
 
@@ -2210,8 +2432,7 @@ it is at build time. It is {standing}.</div>
 <p>Download the archive for your machine from this release, check it, and put the binary on
 your path:</p>
 {release_install_html(version)}
-<p>The two macOS archives are in the same release, <code>midad-aarch64-apple-darwin.tar.gz</code>
-and <code>midad-x86_64-apple-darwin.tar.gz</code>. With cargo, <code>cargo install midad
+<p>{release_macos_note(version)} With cargo, <code>cargo install midad
 --locked</code> builds the latest published crate; add <code>--version {version}</code> to pin this
 one. <a href="../getting-started/install.html">Every install path</a> is on the install page.</p>
 <h2>What changed</h2>
@@ -2374,9 +2595,88 @@ def blog_by_src():
     return {post["src"]: post for post in blog_posts()}
 
 
+# ---------------------------------------------------------------------------
+# changelog: the /changelog section
+# ---------------------------------------------------------------------------
+
+CHANGELOG_DIR = CONTENT / "changelog"
+_CHANGELOG_ENTRIES = None
+
+
+def is_changelog(src):
+    return src.startswith("changelog/")
+
+
+def changelog_entries():
+    """Every entry in website/content/changelog/, newest first.
+
+    One file is the whole entry: the file name is the slug, and the frontmatter
+    carries the title, the date, the one-line description and the pull request
+    that made the change. The list page, the entry's own page, its sitemap
+    entry, its llms.txt line and its search row are all read out of that file,
+    so an entry is never described in two places.
+
+    A file missing any of those fields stops the build and names the file. An
+    entry that is quietly skipped is a change the site claims did not happen.
+    """
+    global _CHANGELOG_ENTRIES
+    if _CHANGELOG_ENTRIES is not None:
+        return _CHANGELOG_ENTRIES
+    if not CHANGELOG_DIR.exists():
+        sys.exit(f"missing changelog directory: {CHANGELOG_DIR}")
+    entries = []
+    for path in sorted(CHANGELOG_DIR.glob("*.md")):
+        fm, _body = split_frontmatter(path.read_text())
+        for field in ("title", "description", "date", "pr"):
+            if not fm.get(field, "").strip():
+                sys.exit(f"{path}: a changelog entry needs {field}: in its frontmatter")
+        date = fm["date"].strip()
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+            sys.exit(f"{path}: date: must be YYYY-MM-DD, got {date!r}")
+        pr = fm["pr"].strip().lstrip("#")
+        if not re.fullmatch(r"\d+", pr):
+            sys.exit(f"{path}: pr: must be a pull request number like 115, got {pr!r}")
+        entries.append({
+            "src": f"changelog/{path.stem}.md",
+            "slug": path.stem,
+            "title": fm["title"].strip(),
+            "description": fm["description"].strip(),
+            "date": date,
+            "pr": pr,
+        })
+    entries.sort(key=lambda entry: (entry["date"], entry["slug"]), reverse=True)
+    _CHANGELOG_ENTRIES = entries
+    return entries
+
+
+def changelog_by_src():
+    return {entry["src"]: entry for entry in changelog_entries()}
+
+
+def page_changelog_index(entries):
+    """The /changelog/ index: every entry, newest first, one line each."""
+    items = []
+    for entry in entries:
+        items.append(f"""<section class="post">
+<h2><a href="{entry['slug']}.html">{esc(entry['title'])}</a></h2>
+<p class="post-meta"><time datetime="{entry['date']}">{entry['date']}</time></p>
+<p>{esc(entry['description'])}</p>
+<p><a href="{entry['slug']}.html">What changed</a></p>
+</section>""")
+    return f"""<p>What changed in midad, newest first. One entry per change a reader
+can act on: what changed, why it matters, and what to do about it now. CI, documentation and
+site-only changes are not listed; they live in the repository.</p>
+<p>For the version-by-version record, with the breaking changes and what they cost, there is
+<a href="../releases/index.html">one page per release</a>.</p>
+{chr(10).join(items)}
+"""
+
+
 def page_url(src):
     if src == LAUNCH:
         return SITE_URL + "/launch/"
+    if is_changelog(src):
+        return SITE_URL + app_route_of(src)
     if is_blog(src):
         return SITE_URL + app_route_of(src)
     if src == "index.md":
@@ -3247,6 +3547,10 @@ def check_site(builder, pages):
             # an article is served at /blog/slug/, not under /docs/
             slug = rel[len("blog/"):-len(".html")]
             url = SITE_URL + "/blog/" if slug == "index" else SITE_URL + f"/blog/{slug}/"
+        elif rel.startswith("changelog/"):
+            # a changelog entry is served at /changelog/slug/, not under /docs/
+            slug = rel[len("changelog/"):-len(".html")]
+            url = SITE_URL + "/changelog/" if slug == "index" else SITE_URL + f"/changelog/{slug}/"
         else:
             url = DOCS_URL + "/" if rel == "index.html" else f"{DOCS_URL}/{rel}"
         if url not in in_sitemap:
@@ -3326,12 +3630,13 @@ def url_to_file(root, out, url):
         return root / "launch" / "index.html"
     if url == SITE_URL + "/ar/":
         return root / "ar" / "index.html"
-    if url.startswith(SITE_URL + "/blog/"):
-        # an article is served at /blog/slug/; the static tree holds it at
-        # docs/blog/slug.html, which is the file the build wrote
+    if url.startswith(SITE_URL + "/blog/") or url.startswith(SITE_URL + "/changelog/"):
+        # an article and a changelog entry are served at /blog/slug/ and
+        # /changelog/slug/; the static tree holds them at docs/<section>/slug.html,
+        # which is the file the build wrote
         rest = url[len(SITE_URL) + 1:].strip("/")
-        if rest == "blog":
-            return out / "blog" / "index.html"
+        if rest in ("blog", "changelog"):
+            return out / rest / "index.html"
         return out / (rest + ".html")
     if url.startswith(DOCS_URL + "/"):
         rest = url[len(DOCS_URL) + 1:]

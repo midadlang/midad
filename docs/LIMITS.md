@@ -7,11 +7,14 @@ A plain list, so you find the wall before you hit it. Nothing here is a plan;
 
 - **Imports exist, a package manager does not.** `imports:` in the frontmatter
   joins files into one program and each file's declarations are reached through
-  its `module:` name (or an `as` alias). What is missing is everything above
-  that: no versioning, no registry, no dependency resolution. `midad vendor`
-  copies a library in and records a fingerprint of each file, so a copy that has
-  drifted is a `W003` warning from `midad check`; that is drift detection, not
-  dependency management. An import may name any `.md` file, including one
+  its `module:` name (or an `as` alias). A dependency is a directory of `.md`
+  files copied in with `midad vendor`; it is recorded in `midad.lock` with its
+  source, version, commit and the sha256 of every file, `midad vendor --update`
+  refreshes it from that source, and `midad check` refuses a copy that no longer
+  matches the lockfile ([DEPENDENCIES.md](DEPENDENCIES.md)). What is still
+  missing is everything above that: no registry, no publishing, no package
+  names, no version resolution, no transitive graph. An import may name any
+  `.md` file, including one
   outside the project directory: that file loads and `W007` warns, and the entry
   file's `permissions:` is still the only grant, so neither the imported file's
   own grants nor where it sits on disk gives it anything the entry did not
@@ -21,8 +24,11 @@ A plain list, so you find the wall before you hit it. Nothing here is a plan;
 - **No generics, no closures, no function values.** A function name can be an
   argument for a `fn` parameter and nothing else. See "Functions are arguments,
   not values" below.
-- **No tests framework and no debugger.** `midad check`, `midad fmt` and running the
-  program are the tooling.
+- **Tests are blocks, not a framework, and there is no debugger.** A `test:NAME`
+  block and `midad test` run `assert`/`assert_eq` next to the code they are
+  about; what is missing is a type-check of the body, setup and teardown, a
+  filter and a parallel run. `midad check`, `midad fmt` and running the program
+  are the rest of the tooling.
 
 ## Types
 
@@ -304,14 +310,24 @@ instead of only where its data happens to be in scope. What they do not have:
   bench harness passes because there the run time is the measurement. A program
   that serves is exempt - routes or a granted `listen` address mean it is meant
   to keep running - and an HTTP request keeps its own smaller budget: 50M steps
-  and 2 seconds. `MIDAD_RUN_BUDGET_MS` sets the deadline in milliseconds.
+  and 2 seconds, which a program that needs longer raises for the whole process
+  (see the next bullet). `MIDAD_RUN_BUDGET_MS` sets the deadline in milliseconds.
 - **A native program has no step budget and no deadline.** `midad build
   --native-all` produces a program that runs until it returns or the operating
   system stops it.
+- **A program that needs longer than two seconds per request says so at
+  startup.** `--request-budget <ms>`, or `request_budget_ms` under `[serve]` in
+  `midad.toml` (the flag wins when both are there), raises the wall clock and the
+  step allowance with it at 25,000 steps per millisecond: the default pair is
+  2000 ms and 50,000,000 steps, so 10,000 ms is 250,000,000 steps. It is one
+  value for the process, not a value per route. Raising the clock without the
+  steps would leave a handler stopped at fifty million steps holding the ten
+  seconds it asked for, so the two move together. The default is deliberate: a
+  route that runs for two seconds is usually a route that should have been a
+  background job, and nothing about it changes for a program that does not ask.
 - **A compiled route handler served by `midad run` gets the request budget the
-  interpreter gets**: the same 50M steps and the same 2 second deadline, from the
-  same two numbers in the server (`REQUEST_FUEL` and `REQUEST_BUDGET_MS`), not
-  the 120 second run budget. It spends one step per loop iteration and checks the
+  interpreter gets**: the same steps and the same deadline, from the same
+  `RequestBudget` the server was started with, not the 120 second run budget. It spends one step per loop iteration and checks the
   numbers every 1024 iterations, so a loop that never ends answers `500` with
   `step budget exhausted (possible infinite loop)` and the server goes on serving
   the next request. Two things that budget does not cover:
@@ -326,6 +342,11 @@ instead of only where its data happens to be in scope. What they do not have:
 - **Blocking builtins block a runtime thread.**
 - **`ai:intent` blocks only run their `fallback:`**; there is no LLM provider in
   this build.
+- **Every time value is UTC.** `time.now()` is epoch milliseconds and `time.iso`
+  prints a `Z` timestamp, and no builtin takes a zone: there is no zone
+  argument, no zone database in the binary and no local time anywhere in the
+  five `time.*` builtins. A program that has to show a local date adds the
+  offset itself before formatting.
 
 ## Integer safety
 
@@ -364,12 +385,19 @@ instead of only where its data happens to be in scope. What they do not have:
 ## Not built at all
 
 - WebAssembly target, JS target, mobile targets.
-- A language server: nothing in an editor diagnoses, completes or hovers.
-  `editors/vscode` does ship a TextMate grammar, a language configuration and the
-  `package.json` that loads them, which is syntax colouring and nothing more;
-  [copy that folder](../editors/vscode/README.md) into VS Code's extensions
-  directory to use it, and the same grammar is what Sublime Text, TextMate, Zed
-  and anything built on `syntect` read. It is not published to the marketplace.
+- **Completion, hover, code actions and formatting in an editor.** A language
+  server exists and does one of the four: `crates/midad-lsp` publishes the
+  checker's diagnostics for the file being edited over LSP on stdio
+  ([EDITORS.md](EDITORS.md)). It advertises nothing else, so an editor colours a
+  program with the grammar in `editors/vscode` and underlines what the checker
+  refuses; formatting is `midad fmt` from the command line. The grammar is not
+  published to the marketplace, and this repository ships no VS Code client for
+  the server, so VS Code shows nothing until that client is built.
+- **A diagnostic an editor can repair itself.** `midad check --json` answers one
+  object per diagnostic with its code, file, line, column, end position,
+  severity, message and fix. The language server publishes the code, the range,
+  the severity and the message and leaves the fix out, so the shortest repair is
+  in `midad check` and in `midad explain CODE`, not in the editor.
 - A formatter beyond `midad fmt`.
 - Incremental builds; every `--native-all` build calls `cc` on the whole program.
 

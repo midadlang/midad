@@ -186,9 +186,16 @@ is used as a number or a string.
 - `int_or(x: string, y: number) -> number` A number from a string, or the fallback when it cannot be parsed.
 - `float_or(x: string, y: float|number) -> float` A float from a string, or the fallback.
 - `float(x: number|float|string) -> float` A float from a number, a float or a numeric string.
+- `abs(x: number|float) -> any` The value without its sign, of the type it was given.
+- `min(x: number|float, y: number|float) -> any` The smaller of two numbers of one type; an int with a float is refused.
+- `max(x: number|float, y: number|float) -> any` The larger of two numbers of one type; an int with a float is refused.
+- `round(x: number|float) -> number` The nearest whole number, halves away from zero, as a number.
+- `floor(x: number|float) -> number` The nearest whole number at or below, as a number.
+- `ceil(x: number|float) -> number` The nearest whole number at or above, as a number.
 - `print(x: number|float|string|boolean|list|map|option|result|any) -> void` Writes a value and a newline to standard output.
 - `push(x: list, y: number|float|string|boolean|list|map|option|result|any) -> void` Adds one element to the end of the list, in place; the call answers nothing.
 - `at(x: list, y: number) -> any` The element at an index, as `any`. A bad index is a runtime error.
+- `at_or(x: list, y: number, z: any) -> any` The element at an index, or `z` when the index is outside the list. A negative index answers `z` too.
 - `idiv(x: number, y: number) -> number` Integer division, floored: `idiv(-7, 2)` is `-4`. A zero denominator is a runtime error.
 - `set_at(x: list, y: number, z: number|float|string|boolean|list|map|option|result|any) -> void` Replaces the element at an index, in place; the call answers nothing.
 - `remove_at(x: list, y: number) -> any` Removes the element at an index, in place, and answers the element it removed.
@@ -212,6 +219,7 @@ is used as a number or a string.
 - `respond_html(x: number, y: string) -> map` A response whose body is sent as HTML.
 - `eval_source(x: string) -> map` Runs a string as a program and answers a map with its output. Needs `eval`.
 - `split(x: string, y: string) -> list` Splits a string on a non-empty separator.
+- `lines(x: string) -> list` The lines of a string: the `\r` of a CRLF file taken off, and no empty last line for text that ends in a newline.
 - `trim(x: string) -> string` The string without leading and trailing whitespace.
 - `contains(x: string|list, y: number|float|string|boolean|list|map|option|result|any) -> boolean` Whether a string contains a substring, or a list an element.
 - `is_null(x: number|float|string|boolean|list|map|option|result|any) -> boolean` Whether a value is `null`: a SQL `NULL` from `db.query`, a JSON null, or the `null` literal. Not true of `None`.
@@ -223,7 +231,11 @@ is used as a number or a string.
 - `replace(x: string, y: string, z: string) -> string` Every occurrence of a substring replaced with another.
 - `substr(x: string, y: number, z: number) -> string` A slice: start index and length.
 - `sort(x: list) -> void` Sorts the list in place; the call answers nothing.
+- `sort_by(x: list, y: string) -> void` Sorts a list of maps in place by the field named `y`; the call answers nothing. Refused when an element is not a map, the field is missing on one of them, or the values are not all ints, all floats or all strings: with no closures there is no key to pass, so a named field is the whole of what a key can be.
 - `starts_with(x: string, y: string) -> boolean` Whether a string starts with a prefix.
+- `ends_with(x: string, y: string) -> boolean` Whether a string ends with a suffix.
+- `url_encode(x: string) -> string` Percent-encodes a string for a query string: the unreserved set passes through and every other byte of the UTF-8 form becomes `%XX`, uppercase.
+- `url_decode(x: string) -> string` The inverse, reading `+` as a space; a `%` without two hex digits and escapes that are not valid UTF-8 stop the program.
 - `db.open(x: string) -> number` Opens a SQLite database and answers a connection. Needs `db`.
 - `db.close(x: number) -> any` Closes a connection.
 - `db.query(x: number, y: string, z: list) -> list` Runs a query with bound parameters and answers a list of row maps, at most 10,000.

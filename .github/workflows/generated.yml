@@ -1,0 +1,188 @@
+name: generated
+
+# The pages a generator owns are outputs, and a pull request must not commit
+# them: every branch that does conflicts with every other open branch the moment
+# one of them merges, which costs a full CI run per branch per merge. So main
+# regenerates them here instead.
+#
+# The three files: docs/SCOREBOARD.md and docs/scoreboard-history.json from
+# `bench/score.py`, and docs/READINESS-SCORE.md from `bench/readiness.py`.
+#
+# This workflow does not push to main. It commits to a branch and opens a pull
+# request, which lands through the same gate as anything else. Branch protection
+# on this repository has no bypass list, and giving GitHub Actions one so a bot
+# can write to main would be a standing hole in the only protection a public
+# repository has.
+#
+# It runs after every merge to main, and once a day, so a run that was missed
+# self-heals instead of waiting for the next merge.
+#
+# It creates a pull request and never approves one. No step here calls the
+# review API or `gh pr review --approve`: an approval is a person's, and there is
+# nothing to approve in a branch this job wrote from the tree it just built. It
+# does merge that pull request, but only after the checks it dispatched on the
+# exact commit it opened have passed, and only while the pull request still
+# points at that commit.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: generated-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  # `gh workflow run ci.yml` below: the pull request this job opens needs checks.
+  actions: write
+
+jobs:
+  regenerate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history: `bench/score.py` dates each measurement from the
+          # commit that last touched the artifact, and a shallow clone answers
+          # with the tip instead.
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: the binary the generators probe
+        # `bench/score.py` runs four refusal probes against the binary, and
+        # reports that it could not check the Safety area without one.
+        run: cargo build --release
+      - name: regenerate the pages a generator owns
+        run: |
+          set -euo pipefail
+          python3 bench/score.py
+          python3 bench/readiness.py
+      - name: open a pull request when a number moved
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          files="docs/SCOREBOARD.md docs/scoreboard-history.json docs/READINESS-SCORE.md"
+          if git diff --quiet -- $files; then
+            echo "the generated pages already match this tree; nothing to do"
+            exit 0
+          fi
+          echo "the generators moved these files:"
+          git diff --stat -- $files
+          branch="generated/pages-${SHA:0:7}"
+          # One generated branch at a time. A run for a newer commit supersedes
+          # every older one, so retire them here instead of letting them pile up:
+          # only the newest regeneration can be the right one.
+          for old in $(git ls-remote --heads origin 'refs/heads/generated/pages-*' | awk '{print $2}' | sed 's#refs/heads/##'); do
+            if [ "$old" = "$branch" ]; then continue; fi
+            echo "retiring $old"
+            for open in $(gh pr list --repo "$REPO" --head "$old" --state open --json number --jq '.[].number'); do
+              gh pr close "$open" --repo "$REPO" --delete-branch
+            done
+            git push -q origin --delete "$old" \
+              || echo "::warning title=an old generated branch stayed::could not delete $old"
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b "$branch"
+          git add $files
+          git commit -q -m "chore: regenerate the pages a generator owns" \
+            -m "Written by bench/score.py and bench/readiness.py from ${SHA:0:7}. Nothing here is edited by hand."
+          git push -q origin "$branch"
+          for open in $(gh pr list --repo "$REPO" --head "$branch" --state open --json number --jq '.[].number'); do
+            echo "pull request #$open already covers this branch"
+            exit 0
+          done
+          body=$(cat <<'BODY'
+          Opened by the generated-pages job, .github/workflows/generated.yml, on a push to main. It is the generator's output, not an edit: bench/score.py and bench/readiness.py wrote these three files because a merge moved a number they count.
+
+          No step in that workflow approves a pull request, including this one. It opens it, runs ci on the commit it wrote, and merges it once those checks have passed on that exact commit. The merge still has to satisfy the required checks on main, which is what protects main.
+          BODY
+          )
+          gh pr create --repo "$REPO" --base main --head "$branch" \
+            --title "chore: the generated pages, from ${SHA:0:7}" \
+            --body "$body"
+          # A pull request opened with this job's token does not get a run of its
+          # own: GitHub records the pull_request run as action_required, holds it
+          # for a person to approve, and the required checks never report, so
+          # the pull request never merges. workflow_dispatch is the one event the token
+          # can still start, so run ci on the branch head and let its checks land
+          # on this pull request. The dispatched run is also the right event for
+          # this branch: a pull_request run fails `test`, which asserts the branch
+          # left the generated pages alone, and this is the branch that
+          # regenerates them (MIDAD_GENERATED_CHECK is `skip` off a pull request).
+          head_sha=$(git rev-parse HEAD)
+          gh workflow run ci.yml --repo "$REPO" --ref "$branch"
+
+          # Wait for the run to exist instead of firing and hoping: a dispatch that
+          # was accepted but started nothing leaves a pull request that looks armed
+          # and has no checks, which is the state this replaces.
+          run_id=""
+          for _ in $(seq 1 30); do
+            run_id=$(gh api \
+              "repos/$REPO/actions/workflows/ci.yml/runs?branch=$branch&event=workflow_dispatch&per_page=5" \
+              --jq "[.workflow_runs[] | select(.head_sha == \"$head_sha\")][0].id // \"\"")
+            if [ -n "$run_id" ]; then break; fi
+            sleep 5
+          done
+          if [ -z "$run_id" ]; then
+            echo "::error title=the dispatched ci run never appeared::gh workflow run ci.yml --ref $branch was accepted, and no workflow_dispatch run for $head_sha existed 150 seconds later, so this pull request has no checks and will not merge"
+            exit 1
+          fi
+
+          # A held run reports no checks, so treat action_required as the failure it
+          # is rather than waiting on checks that will never arrive.
+          checks=0
+          for _ in $(seq 1 12); do
+            held=$(gh api "repos/$REPO/actions/runs/$run_id" --jq 'select(.conclusion == "action_required") | .id')
+            if [ -n "$held" ]; then
+              echo "::error title=the dispatched ci run was held::run $run_id came back action_required, so its checks will not report and this pull request cannot merge"
+              exit 1
+            fi
+            checks=$(gh api "repos/$REPO/commits/$head_sha/check-runs" --jq '.total_count')
+            if [ "$checks" -gt 0 ]; then break; fi
+            sleep 5
+          done
+          if [ "$checks" -eq 0 ]; then
+            echo "::error title=no check landed on the branch::run $run_id started and no check run exists on $head_sha a minute later, so this pull request cannot merge"
+            exit 1
+          fi
+          echo "ci run $run_id is running on $head_sha with $checks check runs"
+
+          # Auto-merge cannot finish this pull request: the held pull_request run
+          # leaves a second check suite on the commit with conclusion
+          # action_required, that keeps the commit's combined status pending, and
+          # auto-merge waits for the status. So wait for the dispatched run here
+          # and merge once it has passed on this exact commit. A direct merge asks
+          # only for the required checks, which the dispatched run supplies.
+          conclusion=""
+          status=""
+          for _ in $(seq 1 120); do
+            state_line=$(gh api "repos/$REPO/actions/runs/$run_id" --jq '"\(.status) \(.conclusion // "")"')
+            status=${state_line%% *}
+            conclusion=${state_line#* }
+            if [ "$status" = "completed" ]; then break; fi
+            sleep 15
+          done
+          if [ "$conclusion" != "success" ]; then
+            echo "::error title=the dispatched ci run did not pass::run $run_id on $head_sha ended '$status/$conclusion'; the pull request is left open for a person"
+            exit 1
+          fi
+
+          # Merge only the commit this job dispatched. If the pull request moved,
+          # the checks that just passed are not the checks that would land, so stop.
+          pr_head=$(gh pr view "$branch" --repo "$REPO" --json headRefOid --jq .headRefOid)
+          if [ "$pr_head" != "$head_sha" ]; then
+            echo "::error title=the pull request moved::the pull request head is $pr_head but ci passed on $head_sha; not merging"
+            exit 1
+          fi
+
+          echo "ci run $run_id passed on $head_sha; merging the pull request"
+          gh pr merge --repo "$REPO" --squash --delete-branch "$branch" \
+            || { echo "::error title=the generated pull request could not be merged::ci passed on $head_sha but gh pr merge failed; the pull request is still open"; exit 1; }

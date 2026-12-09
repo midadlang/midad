@@ -77,6 +77,40 @@ fn run_bin(path: &std::path::Path) -> Result<String, String> {
     }
 }
 
+/// An `extern "C"` declaration is a symbol the build links in: the interpreter
+/// finds it in the process image and the C backend calls it directly, so both
+/// must print the same bytes. Cranelift has no call path for a linked symbol,
+/// which is why this comparison allows it to refuse.
+#[test]
+fn an_extern_declaration_agrees_on_the_interpreter_and_c() {
+    // `labs` is `long(long)` in the C library, the same width a midad `number`
+    // crosses as, so the emitted prototype agrees with the linked one.
+    let text = "---\nmidad: \"0.1\"\nmodule: t\npermissions:\n  ffi: [\"labs\"]\n---\n```fn\nextern \"C\" fn labs(n: number): number;\n```\n```exec\nprint(str(labs(-7)));\nprint(str(labs(9)));\n```\n";
+    agree_source("extern", text.to_string(), true);
+}
+
+/// The refusal has to say which declaration and which backend to use, or a user
+/// is left with a native build that quietly cannot call their function.
+#[test]
+fn cranelift_refuses_an_extern_by_name() {
+    let src: &'static str = Box::leak(
+        "---\nmidad: \"0.1\"\nmodule: t\npermissions:\n  ffi: [\"labs\"]\n---\n```fn\nextern \"C\" fn labs(n: number): number;\n```\n```exec\nprint(str(labs(-7)));\n```\n"
+            .to_string()
+            .into_boxed_str(),
+    );
+    let (p, d) = midad_core::analyze(src);
+    assert!(d.iter().all(|x| x.is_warning()), "{d:?}");
+    let p = p.expect("program");
+    let out = tmp("extern-refuse").join("prog");
+    match midad_native::build_program_executable(&p, out.to_str().expect("utf-8")) {
+        Err(midad_native::NativeError::Unsupported(msg)) => {
+            assert!(msg.contains("--backend c"), "the refusal must point at the backend that can call it: {msg}");
+            assert!(msg.contains("labs"), "the refusal must name the declaration: {msg}");
+        }
+        other => panic!("expected a refusal by name, got {other:?}"),
+    }
+}
+
 fn agree(label: &str, body: &str) {
     agree_inner(label, body, false);
 }
@@ -156,6 +190,25 @@ fn nested_template_loops_agree_on_every_path() {
 fn a_template_hole_with_a_string_literal_agrees() {
     let src = "---\nmidad: \"0.1\"\nmodule: t\n---\n```html:lit\np {{ \"hi\" }}\n  for x in items\n    i {{ x == \"a\" }}\n```\n```exec\nlet items = [\"a\", \"b\"];\nprint(html(\"lit\"));\n```\n";
     agree_source("html-hole-string-literal", src.to_string(), false);
+}
+
+/// An element read with `at` on the left of `+` (issue #132). The C backend
+/// reported the expression as a dynamic `MxVal` while its lowering had already
+/// turned it into a `MxStr *`, so the generated C passed an `MxStr *` to
+/// `mx_rv` and did not compile. The element's type is the other side's.
+#[test]
+fn a_list_element_on_the_left_of_a_plus_agrees() {
+    agree(
+        "at-plus",
+        "let xs = [\"a\", \"b\"];\n\
+         print(at(xs, 0) + \"v\");\n\
+         print(\"v=\" + at(xs, 1));\n\
+         let ns = [1, 2];\n\
+         print(str(at(ns, 0) + 1));\n\
+         print(str(at(ns, 1) * 3));\n\
+         let m = {\"k\": \"z\"};\n\
+         print(unwrap_or(get(m, \"k\"), \"none\") + \"!\");",
+    );
 }
 
 const MIN: &str = "let x = 0 - 9223372036854775807 - 1;";
@@ -443,6 +496,62 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n\
     }
 }
 
+/// `ends_with` and `lines`: a byte suffix test, and the other half of `split`
+/// with the `\r` of a CRLF file already off. Both are checked on all three
+/// paths, because a string builtin that answers one way in the interpreter and
+/// another in a compiled build is worse than no builtin at all.
+#[test]
+fn ends_with_and_lines_agree_on_every_path() {
+    agree(
+        "ends_with",
+        "print(str(ends_with(\"a.md\", \".md\")));\nprint(str(ends_with(\"a.md\", \".txt\")));\nprint(str(ends_with(\"ab\", \"abc\")));\nprint(str(ends_with(\"\", \"\")));\nprint(str(ends_with(\"\", \"a\")));",
+    );
+    agree(
+        "lines",
+        "print(join(lines(\"one\\ntwo\\nthree\\n\"), \"|\"));\nprint(str(len(lines(\"\"))));\nprint(str(len(lines(\"\\n\"))));\nprint(str(len(lines(\"a\"))));\nprint(join(lines(\"a\\n\\nb\"), \"|\"));",
+    );
+}
+
+/// `url_encode` and `url_decode`: percent-encoding for a query string, and the
+/// inverse that reads `+` as a space. The vectors cover the unreserved set, the
+/// three bytes that mean something in a query, a multi-byte character, the empty
+/// string, and `%2B` (an encoded plus, which must not come back as a space).
+#[test]
+fn url_encode_and_decode_agree_on_every_path() {
+    agree(
+        "url_encode",
+        "print(url_encode(\"a b&c=d/\u{e9}\"));\nprint(url_encode(\"AZaz09-_.~\"));\nprint(\"[\" + url_encode(\"\") + \"]\");\nprint(url_encode(\"?a=1&b=2\"));",
+    );
+    agree(
+        "url_decode",
+        "print(\"[\" + url_decode(\"a+b%20c\") + \"]\");\nprint(\"[\" + url_decode(\"%2B%20\") + \"]\");\nprint(url_decode(\"a%20b%26c%3Dd%2F%C3%A9\"));\nprint(\"[\" + url_decode(\"\") + \"]\");",
+    );
+}
+
+/// The number helpers. `abs` keeps the type it was given, `min`/`max` answer
+/// the smaller or larger of two of one type, and the three rounding calls
+/// answer a whole number, so each of those has to agree with the interpreter
+/// rather than with whatever the C compiler's cast does.
+#[test]
+fn number_helpers_agree_on_every_path() {
+    agree(
+        "abs",
+        "print(str(abs(-5)));\nprint(str(abs(5)));\nprint(str(abs(0)));\nprint(str(abs(-2.5)));\nprint(str(abs(2.5)));",
+    );
+    agree(
+        "min/max",
+        "print(str(min(3, 7)) + \",\" + str(max(3, 7)));\nprint(str(min(-1, -9)) + \",\" + str(max(-1, -9)));\nprint(str(min(2.5, 1.5)) + \",\" + str(max(2.5, 1.5)));\nprint(str(min(1, 1)) + \",\" + str(max(1, 1)));",
+    );
+    agree(
+        "round",
+        "print(str(round(2.5)));\nprint(str(round(-2.5)));\nprint(str(round(2.4)));\nprint(str(round(-2.4)));\nprint(str(round(0.5)));\nprint(str(round(-0.5)));\nprint(str(round(7)));",
+    );
+    agree(
+        "floor/ceil",
+        "print(str(floor(2.7)) + \",\" + str(ceil(2.1)));\nprint(str(floor(-2.1)) + \",\" + str(ceil(-2.7)));\nprint(str(floor(2.0)) + \",\" + str(ceil(-2.0)));\nprint(str(floor(7)) + \",\" + str(ceil(7)));",
+    );
+}
+
 /// The string helpers the Cranelift backend emits calls for: a prefix test, a
 /// substring test, trim, the two case mappings (Unicode, not ASCII), replace,
 /// substr counted in characters, and chars as a list of one-character strings.
@@ -711,5 +820,13 @@ fn interpolation_with_a_decimal_count_agrees_on_every_path() {
     agree(
         "interpolation-fixed",
         "let p = 12.345;\nprint(\"price {p:.2f} end\");\nlet n = 7;\nprint(\"count {n:.2f}\");\nlet neg = -2.005;\nprint(\"neg {neg:.2f}\");\nlet whole = 3.0;\nprint(\"whole {whole:.0f}\");",
+    );
+}
+
+#[test]
+fn at_or_answers_the_same_default_on_every_path() {
+    agree(
+        "at-or",
+        "let xs = [\"a\", \"b\"];\nprint(at_or(xs, 0, \"none\"));\nprint(at_or(xs, 9, \"none\"));\nprint(str(at_or([1, 2], 5, 0)));\nprint(str(at_or([1.5], 3, 0.5)));",
     );
 }

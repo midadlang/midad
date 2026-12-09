@@ -330,17 +330,28 @@ method and path are still `E0204`.
 
 ## Vendor a library into a project
 
-    $ midad vendor ~/src/midad-web --into lib/web
+    $ midad vendor ~/src/midad-web --into lib/web --version v0.7.0
     4 files vendored into lib/web from ~/src/midad-web
+    lib/web recorded in midad.lock at version v0.7.0
 
-The copy carries a `.vendor` file: the path it came from and a fingerprint per
-file. `midad check` compares the two, so a vendored file edited in place is a
-warning rather than a silent difference:
+The copy carries a `.vendor` file (the path it came from and a fingerprint per
+file), and the project records the copy in `midad.lock`: the source, the
+version, the commit when there is one, and the sha256 of every file. `midad
+check` refuses a copy that no longer matches it:
 
-    W003: lib/web/view.md has changed since it was vendored from ~/src/midad-web
+    error: lib/web/view.md does not match midad.lock: recorded sha256:3f0a…, found sha256:9c11…
+      help: run `midad vendor --update lib/web` to take the current bytes and
+            record them, or delete its block from midad.lock if you meant to
+            fork the copy
 
-Refresh with the same command, or delete `.vendor` if you meant to fork the
-copy. This is drift detection; there is no version resolution behind it.
+Refresh one dependency, or all of them, with `--update`, and pass `--version` to
+move one to a different version. A file the source changed is copied, a file it
+deleted is removed from the copy, and a file you edited is put back and named in
+the output. When the source changed under the same version, `--update` takes the
+new bytes and warns that the version no longer names one content; the `commit`
+line in the lockfile shows what moved. [DEPENDENCIES.md](DEPENDENCIES.md) has the
+format and the rules, and there is no registry or version resolution behind any
+of it.
 
 ## Middleware, and state that lives for one request
 

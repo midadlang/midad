@@ -22,6 +22,60 @@ that only builds in one variant is a broken change.
 undefined reference at link time until the staticlib is rebuilt, and that error
 reads exactly like a codegen bug.
 
+## Resyncing with main
+
+`CHANGELOG.md` conflicts whenever your branch and main both added an entry under
+`Unreleased`, and that is the only conflict a branch should ever have to
+resolve by hand. One command does it:
+
+```sh
+./scripts/sync-main.sh
+```
+
+It merges `origin/main`, keeps both sides of the changelog, takes main's copy of
+the three generated pages (see above: a branch never carries its own), and
+commits the result on your branch. Anything else that conflicts stops it, so a
+real conflict still needs you. It does not run the tests.
+
+`./scripts/check-conflict-markers.sh` fails if a tracked file still carries a
+merge conflict marker. It runs in CI and inside `sync-main.sh`.
+
+## Changelog entries
+
+A user-facing change carries a bullet under `## Unreleased` in the root
+`CHANGELOG.md`, in the same pull request.
+
+Append the bullet at the **bottom** of its section, just above the heading of the
+previous release, never at the top. A bullet inserted at the top makes every
+concurrent pull request conflict in the same place: four rebases in one night
+came from exactly that, and the bottom of the section is a place two branches
+rarely touch at once.
+
+Write it for someone deciding whether to care: what changed, what they have to do
+about it, and "What to do: nothing" when that is the answer.
+
+## Merging a pull request
+
+The ruleset on `main` requires two checks, `macos-gate` and `test`, and it does
+**not** require your branch to be up to date with `main`
+(`strict_required_status_checks_policy` is false). So do not resync a branch to
+make a merge button appear: that costs a full CI run and changes nothing.
+
+What the button's absence usually means is that GitHub has not finished
+computing mergeability yet. The merge box says "Checking for the ability to
+merge automatically…" for five to forty seconds after the checks turn green.
+Wait, re-read the box, and the green **Merge pull request** button appears on
+its own.
+
+Two traps, both hit in one night:
+
+- A click by element reference reports `clicked: true` and submits nothing.
+  Click at the button's screen position instead, then do the same for the green
+  **Confirm merge** button in the box that opens.
+- The REST API's `merged` field can lag a minute or more behind the page. Do not
+  conclude a merge failed from it: the pull request page and the commit list on
+  `main` are what settle it.
+
 ## Start here
 
 Nothing on this list needs a meeting, and none of it needs the whole language in
@@ -34,7 +88,7 @@ worked out the shape of; this is the kind of work behind them.
 | A missing example | `examples/` is the set CI holds to identical output on the interpreter, the C backend and Cranelift. A small program that shows one thing well, passing `python3 bench/examples_parity.py --check`, is a real contribution. |
 | A limit that is out of date | `docs/LIMITS.md` is meant to be honest. An entry that is no longer true is a docs bug, and the fix names the code that made it untrue. |
 | A diagnostic with no fix | `midad explain CODE` prints what the code means and what to do about it. A code whose second half is thin is a small, self-contained change; `docs/DIAGNOSTICS.md` is generated from it. |
-| A page in the web library | `docs/web/` is eight pages on the server framework, and the build runs every example on them. A page that is missing a case you hit is a page worth adding. |
+| A page in the web library | `docs/web/` is ten pages on the server framework, and the build runs every example on them. A page that is missing a case you hit is a page worth adding. |
 | A case for the fuzzers | `crates/midad-core/tests/fuzz_structured.rs` and its neighbours take inputs and assert the parser and interpreter do not panic. A shape that used to break is a case that stays. |
 
 Two things make a first pull request easy to land: it changes one thing, and it
@@ -68,6 +122,14 @@ the number the tool prints.
   in the same commit, written for someone using the tool rather than someone
   reading the diff. Published entries are dated snapshots: never rewrite one, add
   a new bullet that supersedes it.
+- **A changelog entry is a page of its own.** Every user-visible change gets one
+  file in `website/content/changelog/`, named by the slug you want in its URL,
+  with `title`, `description`, `date` and `pr` in the frontmatter; the build
+  refuses the page, by name, when one of them is missing or the wrong shape.
+  Write it for a reader who was not there: one short paragraph, then a line that
+  starts "What you can do now:". Link it from the `CHANGELOG.md` bullet for the
+  same change, so the changelog file stays the index and the page holds the
+  detail.
 - **Sprints.** Work is logged in `docs/SPRINTS.md` with what was measured before
   and after.
 
@@ -94,16 +156,24 @@ not. Do not describe the project as audited.
 ## Numbers on the site
 
 The published numbers are generated, and every one of them has a command that
-reproduces it. Run the command and commit the file it writes; do not edit a
-generated page by hand.
+reproduces it. Do not edit a generated page by hand, and do not commit one
+either: the pages below are regenerated on main after every merge by
+`.github/workflows/generated.yml`, which opens a pull request when a number
+actually moved.
 
 | Page | Written by | Checked by |
 | --- | --- | --- |
-| `docs/SCOREBOARD.md`, `docs/scoreboard-history.json` | `python3 bench/score.py` | `cargo test -p midad --test scoreboard_sync` |
-| `docs/READINESS-SCORE.md` | `python3 bench/readiness.py` | the `the readiness score reproduces its own page` step in `.github/workflows/ci.yml` |
+| `docs/SCOREBOARD.md`, `docs/scoreboard-history.json` | `python3 bench/score.py` | `cargo test -p midad --test scoreboard_sync` on a pull request (it asserts the branch left them alone) |
+| `docs/READINESS-SCORE.md` | `python3 bench/readiness.py` | the `this change left the generated pages alone` step in `.github/workflows/ci.yml` |
 | `docs/readiness-external.json` | `python3 bench/readiness.py --online` | nothing automatic: it is a dated read of GitHub and crates.io, and each entry carries its URL and the date it was read |
 | the reference pages, `limits`, `security` and the releases pages | `python3 website/build.py` | `.github/workflows/pages.yml` |
 | `site/index.html` | `cd site && ../target/release/midad run site.md export` | the `the published page is the export of site.md` step in `.github/workflows/ci.yml` |
+
+Why the first two are not a pull request's business: a branch that commits them
+conflicts with every other open branch the moment one of them merges, and a
+conflicted branch gets no merge ref and no CI run at all. That cost a full run
+per branch per merge, which is more than the pages are worth. Main carries them
+instead, and a pull request that touches one is refused by name.
 
 A claim can also live in a file generated *from* the page that holds it.
 `site/site.md` carries the landing copy, so a sentence changed in
@@ -111,27 +181,50 @@ A claim can also live in a file generated *from* the page that holds it.
 the source, then regenerate every export of it; the ci step named above fails
 until you do, and it names the file.
 
+The same rule covers the two committed exports, `site/index.html` and
+`site/launch/index.html`: run the site build in the same pull request that
+changes a content page, and commit the export it rewrites. A pull request that
+changes `website/content/` and leaves an export alone does not fail, and that is
+how the launch page came to be missing a command page: the content grew and the
+export did not. Re-export it rather than leaving it for the next person, whose
+diff will then carry your change and get blamed for it.
+
 `bench/score.py` dates what it prints from the commit that last touched the
-artifact it measured, so a page goes stale without anyone editing it. It goes
-stale when a commit:
-
-- changes a line it counts: `crates/**/*.rs`, `README.md`, or a document in
-  `doc_stats()` such as `SPEC.md`, `docs/LIMITS.md` or `docs/tutorial.md`;
-- touches `BENCHMARKS.md` or `bench/examples-parity.json`, which re-dates the
-  speed and coverage lines without re-measuring them.
-
-So before pushing anything of that kind:
+artifact it measured, so the numbers move when a commit changes a line it counts
+(`crates/**/*.rs`, `README.md`, or a document in `doc_stats()` such as
+`SPEC.md`), or touches `BENCHMARKS.md` or `bench/examples-parity.json`. To read
+the numbers, or to see what your change does to them, run the generators and
+throw the output away:
 
 ```sh
 cargo build --release          # the Safety probes run the binary
-git fetch --unshallow          # if the clone is shallow: dates come from git log
 python3 bench/score.py         # rewrites docs/SCOREBOARD.md and the history
 python3 bench/readiness.py     # rewrites docs/READINESS-SCORE.md
+git checkout -- docs/SCOREBOARD.md docs/scoreboard-history.json docs/READINESS-SCORE.md
 ```
 
-Commit both files with the change that caused them. A shallow clone is not a
-shortcut here: the generator writes "no history: shallow clone" into the page and
-the check fails with a different message, which is a confusing half hour.
+The last line is the one that keeps your branch mergeable. A shallow clone is
+not a shortcut here: the generator writes "no history: shallow clone" into the
+page, which is a confusing half hour if you are reading it.
+
+If you do find a conflict in one of those pages, it is a branch that ignored
+this: take main's copy, re-run both generators on the merged tree, and commit
+neither.
+
+One thing reads as a broken test and is not. `cargo test -p midad --test
+scoreboard_sync` on a branch fails with "the scoreboard is stale", because with
+nothing set it compares the pages against the generators, which is the
+comparison main makes and a branch is expected to be behind. The fix is never to
+regenerate: the check that matters on a branch is the one CI runs, and you can
+run either mode yourself with `MIDAD_GENERATED_CHECK`:
+
+```sh
+MIDAD_GENERATED_CHECK=pr cargo test -p midad --test scoreboard_sync    # what a pull request runs
+MIDAD_GENERATED_CHECK=skip cargo test -p midad --test scoreboard_sync  # what a push to main runs
+```
+
+`pr` asserts you left the three files alone and names any you touched, `skip`
+compares nothing, and unset compares the pages against the generators.
 
 ## Reporting a bug
 

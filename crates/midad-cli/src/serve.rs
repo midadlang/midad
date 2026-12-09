@@ -34,11 +34,44 @@ type Shared = Arc<Pool>;
 type Reply = Response<Full<Bytes>>;
 
 use midad_core::runtime::REQUEST_FUEL;
-/// How long one request may hold the runtime, in milliseconds. The interpreter
-/// gets it as a deadline and a compiled handler gets the same number, so the two
-/// paths stop on the same rule.
+/// What one request gets by default, in milliseconds. A program that needs
+/// longer asks once, at startup: `--request-budget <ms>` or
+/// `request_budget_ms` under `[serve]` in `midad.toml`. The default is
+/// deliberate: a route that runs for two seconds is a route that should have
+/// been a job, and nothing changes for a program that does not ask.
 pub(crate) const REQUEST_BUDGET_MS: u64 = 2000;
-const REQUEST_BUDGET: Duration = Duration::from_millis(REQUEST_BUDGET_MS);
+
+/// What one request may spend: a wall clock and the step allowance that goes
+/// with it. The interpreter's guard and a compiled handler's own budget are
+/// handed the same pair, so the two paths stop on the same rule.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RequestBudget {
+    pub(crate) ms: u64,
+    pub(crate) fuel: u64,
+}
+
+impl Default for RequestBudget {
+    fn default() -> Self {
+        Self { ms: REQUEST_BUDGET_MS, fuel: REQUEST_FUEL }
+    }
+}
+
+impl RequestBudget {
+    /// A budget of `ms` milliseconds and the steps that go with it. The default
+    /// pair is 2000 ms and 50,000,000 steps, which is 25,000 steps per
+    /// millisecond; raising the clock raises the steps in the same proportion,
+    /// because a handler allowed ten seconds and stopped at fifty million steps
+    /// would hit exactly the wall it asked to have lifted. The floor of one
+    /// million steps keeps a tiny budget from failing a handler before it starts.
+    pub(crate) fn from_ms(ms: u64) -> Self {
+        let ms = ms.max(1);
+        let fuel = ms.saturating_mul(REQUEST_FUEL / REQUEST_BUDGET_MS).max(1_000_000);
+        Self { ms, fuel }
+    }
+    fn duration(self) -> Duration {
+        Duration::from_millis(self.ms)
+    }
+}
 /// How long a request may wait for the runtime before it is refused.
 const QUEUE_WAIT: Duration = Duration::from_secs(5);
 /// A handler slower than this means the program does real work, so requests go
@@ -384,8 +417,8 @@ async fn handler(state: AppState, req: Request<Incoming>) -> Reply {
         match rt.try_lock() {
             Some(mut guard) => {
                 let started = Instant::now();
-                guard.fuel = REQUEST_FUEL;
-                guard.deadline = Some(started + REQUEST_BUDGET);
+                guard.fuel = state.budget.fuel;
+                guard.deadline = Some(started + state.budget.duration());
                 let r = guard.handle_raw(&method, &path, query, headers, body, &bytes);
                 drop(guard);
                 if started.elapsed() > SLOW_HANDLER {
@@ -393,14 +426,14 @@ async fn handler(state: AppState, req: Request<Incoming>) -> Reply {
                 }
                 r
             }
-            None => match in_pool(rt.clone(), PoolRequest { method: method.clone(), path: path.clone(), query, headers, body, raw: bytes.clone() }, Arc::clone(&state.slow)).await {
+            None => match in_pool(rt.clone(), PoolRequest { method: method.clone(), path: path.clone(), query, headers, body, raw: bytes.clone() }, Arc::clone(&state.slow), state.budget).await {
                 Ok(r) => r,
                 Err(code) => return error_response(code),
             },
         }
     } else {
         state.slow.fetch_sub(1, Ordering::Relaxed);
-        match in_pool(rt.clone(), PoolRequest { method: method.clone(), path: path.clone(), query, headers, body, raw: bytes.clone() }, Arc::clone(&state.slow)).await {
+        match in_pool(rt.clone(), PoolRequest { method: method.clone(), path: path.clone(), query, headers, body, raw: bytes.clone() }, Arc::clone(&state.slow), state.budget).await {
             Ok(r) => r,
             Err(code) => return error_response(code),
         }
@@ -475,7 +508,7 @@ struct PoolRequest {
     raw: Bytes,
 }
 
-async fn in_pool(rt: Shared, req: PoolRequest, slow: Arc<AtomicU32>) -> Result<midad_core::runtime::Response, u16> {
+async fn in_pool(rt: Shared, req: PoolRequest, slow: Arc<AtomicU32>, budget: RequestBudget) -> Result<midad_core::runtime::Response, u16> {
     let PoolRequest { method, path, query, headers, body, raw } = req;
     let job = tokio::task::spawn_blocking(move || {
         let queued = Instant::now();
@@ -487,8 +520,8 @@ async fn in_pool(rt: Shared, req: PoolRequest, slow: Arc<AtomicU32>) -> Result<m
             }
         };
         let started = Instant::now();
-        guard.fuel = REQUEST_FUEL;
-        guard.deadline = Some(started + REQUEST_BUDGET);
+        guard.fuel = budget.fuel;
+        guard.deadline = Some(started + budget.duration());
         let r = guard.handle_raw(&method, &path, query, headers, body, &raw);
         // A program that is slow in the pool stays in the pool: re-arming here
         // is what keeps a slow route from coming back inline every so often to
@@ -624,6 +657,8 @@ struct AppState {
     /// Read once here, not per request, and off by default because a write per
     /// request costs throughput on a small box.
     log: bool,
+    /// What one request may spend, decided at startup.
+    budget: RequestBudget,
 }
 
 /// Headers every response carries unless the route set its own. A browser given
@@ -688,7 +723,7 @@ fn max_connections() -> usize {
     }
 }
 
-pub fn serve(rt: Runtime<'static>, extra: Vec<Runtime<'static>>, addr: &str, static_dir: Option<&str>) -> Result<(), String> {
+pub fn serve(rt: Runtime<'static>, extra: Vec<Runtime<'static>>, addr: &str, static_dir: Option<&str>, budget: RequestBudget) -> Result<(), String> {
     let static_root = match static_dir {
         Some(d) => {
             let p = std::fs::canonicalize(d).map_err(|e| format!("static: cannot use {d}: {e}"))?;
@@ -726,6 +761,7 @@ pub fn serve(rt: Runtime<'static>, extra: Vec<Runtime<'static>>, addr: &str, sta
             routes,
             slow: Arc::new(AtomicU32::new(0)),
             log: std::env::var_os("MIDAD_REQUEST_LOG").is_some_and(|v| v != "0" && !v.is_empty()),
+            budget,
         };
         let seq = Arc::new(std::sync::atomic::AtomicU64::new(0));
         let conns = Arc::new(tokio::sync::Semaphore::new(max_connections()));

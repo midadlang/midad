@@ -24,7 +24,6 @@ pub(super) struct BP<'x, 'a> {
     pub(super) cur: usize,
     pub(super) diags: &'x mut Vec<Diagnostic>,
     /// Counts `for` loops so each one gets its own hidden index variable.
-    pub(super) for_seq: usize,
     pub(super) failed: &'x mut Vec<&'a str>,
 }
 
@@ -210,14 +209,19 @@ impl<'x, 'a> BP<'x, 'a> {
     /// and spin forever.
     ///
     /// ```text
-    /// let __for_i1 = 0;
-    /// let __for_l1 = <list>;
-    /// while (__for_i1 < len(__for_l1)) {
-    ///   let name = at(__for_l1, __for_i1);
-    ///   __for_i1 = __for_i1 + 1;
+    /// let __for_i42 = 0;            // 42 is the loop's byte offset
+    /// let __for_l42 = <list>;
+    /// while (__for_i42 < len(__for_l42)) {
+    ///   let name = at(__for_l42, __for_i42);
+    ///   __for_i42 = __for_i42 + 1;
     ///   <body>
     /// }
     /// ```
+    ///
+    /// The name carries the loop's byte offset, which is unique in a file. A
+    /// counter cannot be: every block is parsed by its own parser, so the count
+    /// restarted at 1 in each block and two loops in two blocks of one file were
+    /// both `__for_i1`, which the checker refused as a redeclaration.
     ///
     /// The hidden names are leaked: a parse allocates one short string per
     /// `for` loop, the program is parsed once, and the names have to live as
@@ -275,10 +279,8 @@ impl<'x, 'a> BP<'x, 'a> {
         let body = self.stmts();
         self.close("for", o);
 
-        self.for_seq += 1;
-        let n = self.for_seq;
-        let idx: &'a str = Box::leak(format!("__for_i{n}").into_boxed_str());
-        let lst: &'a str = Box::leak(format!("__for_l{n}").into_boxed_str());
+        let idx: &'a str = Box::leak(format!("__for_i{o}").into_boxed_str());
+        let lst: &'a str = Box::leak(format!("__for_l{o}").into_boxed_str());
         let ident = |name: &'a str| Expr { kind: ExprKind::Ident(name), span };
         let int = |v: i64| Expr { kind: ExprKind::Int(v), span };
 

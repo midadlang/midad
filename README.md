@@ -138,8 +138,11 @@ next to it:
 | --- | --- |
 | `midad-x86_64-unknown-linux-gnu.tar.gz` | glibc 2.34 or newer (Ubuntu 22.04+, Debian 12+) |
 | `midad-aarch64-unknown-linux-gnu.tar.gz` | glibc 2.39 or newer (Ubuntu 24.04+) |
-| `midad-aarch64-apple-darwin.tar.gz` | macOS on Apple silicon |
 | `midad-x86_64-apple-darwin.tar.gz` | macOS on Intel |
+
+There is no `midad-aarch64-apple-darwin.tar.gz` in this release: no
+Apple-silicon runner was assigned to the job that builds it. On Apple silicon,
+build from a checkout instead.
 
 Each archive holds two files: the `midad` binary and `libmidad_rt.a`, the runtime
 archive a whole-program Cranelift build links against. Keep them in the same
@@ -184,9 +187,9 @@ $ midad run examples/todo_api.md                      # REST API on 127.0.0.1:87
 $ midad run examples/html_page.md                     # an HTML page from an `html:` template
 $ midad run app.md --native-handlers                  # route handlers as compiled code (cargo install midad --features native-handlers)
 $ midad fmt examples/greeter.md                       # format in place
-$ midad vendor lib/midad-web --into examples/notes-app/lib/web
+$ midad vendor lib/midad-web --into examples/notes-app/lib/web --version v0.7.0
                                                       # copy a library in, and
-                                                      # record what was copied
+                                                      # record it in midad.lock
 $ midad build hello.md -o hello                       # bundle interpreter + source
 $ midad build hello.md --native-all -o hello-native   # C backend when cc is available
 $ cargo test
@@ -210,6 +213,7 @@ suffixes run.
 | ` ```state ` | Program state, optionally persisted to a file |
 | ` ```route:METHOD /path ` | An HTTP route; `:name` captures a segment, a trailing `*` matches the rest |
 | ` ```command:name ` | A CLI subcommand |
+| ` ```test:name ` | A test, run by `midad test` |
 | ` ```native:name ` | A foreign function bound to a shared library, behind the `ffi` permission |
 | ` ```ai:intent ` | An intent block. Today a call answers its declared `fallback:` and no model is called: there is no provider in this build |
 
@@ -279,8 +283,11 @@ can be ported to another language without reading the midad.
 (`lib/web/`), because midad has no package manager and an import that climbs out
 of a project directory does not travel (`W002`). That is three copies of the same
 files today. `python3 bench/framework_copies.py` runs in CI and fails if they
-drift apart, so they cannot silently disagree. A package manager, with a lock
-file and a way to vendor from it, is on the roadmap.
+drift apart, so they cannot silently disagree. Each copy is recorded in its app's
+`midad.lock` (source, version and a sha256 per file), `midad check` refuses a copy
+that no longer matches it, and `midad vendor --update` refreshes one from where it
+came from. A registry, package names and version resolution are still on the
+roadmap: [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
 
 Full guide: [docs/getting-started.md](docs/getting-started.md).
 
@@ -455,6 +462,8 @@ Next:
 
 - [docs/IDENTITY.md](docs/IDENTITY.md): what this language is for, what it does
   not solve, and what we would have to prove
+- [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md): the four rules this project holds
+  itself to, and how to check each one
 
 | | |
 | --- | --- |
