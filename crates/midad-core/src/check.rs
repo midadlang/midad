@@ -54,12 +54,12 @@ pub fn mutates(name: &str) -> bool {
     // map. `midad spec` used to say they changed their first argument in place,
     // which was true of the interpreter until that day and of the C backend
     // until the copy landed there.
-    matches!(name, "push" | "set_at" | "remove_at" | "sort")
+    matches!(name, "push" | "set_at" | "remove_at" | "sort" | "sort_by")
 }
 
 /// The three whose result is not a value at all.
 pub fn mutates_only(name: &str) -> bool {
-    matches!(name, "push" | "set_at" | "sort")
+    matches!(name, "push" | "set_at" | "sort" | "sort_by")
 }
 
 pub fn builtin(name: &str) -> Option<(Vec<&'static [Type]>, Type)> {
