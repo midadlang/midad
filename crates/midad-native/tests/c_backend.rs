@@ -410,6 +410,25 @@ print(str(xs));
 }
 
 #[test]
+fn a_variable_named_like_a_c_keyword_is_refused_by_name() {
+    // The sentence a person reads here has to name the variable and what to do
+    // about it, and nothing else: it is printed after the caller's "the C
+    // backend does not cover it: ", so naming the backend again said it twice.
+    let body = r#"```exec
+let int = 1;
+print(int);
+```"#;
+    let program = analyze(src_of(body));
+    let out = unique_dir("c-keyword").join("prog");
+    let out_s = out.to_str().expect("utf-8 path").to_string();
+    let err = midad_native::c_backend::build_program_c(&program, &out_s).expect_err("must refuse");
+    assert_eq!(
+        err.to_string(),
+        "a variable named `int`: it is a C keyword (rename it)"
+    );
+}
+
+#[test]
 fn break_and_continue_run_in_compiled_code() {
     // C's break and continue mean what midad's do inside the emitted while, so
     // the same program must print the same thing here as in the interpreter.
