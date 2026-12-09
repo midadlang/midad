@@ -774,6 +774,8 @@ const USAGE: &str = "usage:
                                         --watch re-runs the program when a
                                         .md file next to it changes; --json
                                         prints one object, program output in it
+  midad test  <file.md|dir> [--json]    run the `test` blocks: one line per test
+                                        and a count, exit 1 if any failed
   midad build <file.md> [-o OUT] [--json]  bundle interpreter + source into one executable
   midad build <file.md> --native FN [-o OUT]   AOT-compile function FN to a native executable
   midad build <file.md> --native-all [-o OUT] [--backend auto|c|cranelift]
@@ -1181,6 +1183,28 @@ fn real_main() -> ExitCode {
             let sources: &'static Sources = Box::leak(Box::new(sources));
             run(sources, flags, rep)
         }
+        "test" => {
+            let json = flags.iter().any(|f| f == "--json");
+            let (sources, import_diags) = project::load(&entry);
+            let mut rep = if json { Some(CmdReport::new("test", sources.files.len())) } else { None };
+            if !import_diags.is_empty() {
+                for d in &import_diags {
+                    match rep.as_mut() {
+                        Some(r) => r.diag(&sources, d),
+                        None => report_diag(&sources, d),
+                    }
+                }
+                return match rep {
+                    Some(mut r) => r.finish(1),
+                    None => {
+                        eprintln!("{} error(s); not running any test", import_diags.len());
+                        ExitCode::FAILURE
+                    }
+                };
+            }
+            let sources: &'static Sources = Box::leak(Box::new(sources));
+            test(sources, rep)
+        }
         "build" => {
             let json = flags.iter().any(|f| f == "--json");
             let (sources, import_diags) = project::load(&entry);
@@ -1207,6 +1231,103 @@ fn real_main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+fn test(sources: &'static Sources, mut rep: Option<CmdReport>) -> ExitCode {
+    let (prog, diags) = project::analyze(sources);
+    // The same lints `run` applies: a program that cannot run cannot be tested,
+    // and a warning that would be printed by `run` is printed here too.
+    let root = sources.files.get(sources.entry).map(|f| project::root_of(&f.path)).unwrap_or_else(|| PathBuf::from("."));
+    let mut diags = diags;
+    diags.extend(project::lint(sources, &root));
+    // `midad test` does not run the program, so the rule that asks a program for
+    // something to run does not apply to it: a file whose only content is tests
+    // is a library, and running its tests is the whole point. Every other
+    // diagnostic stands, including whatever the checker learns to say about a
+    // test's body.
+    diags.retain(|d| d.code != "E0222");
+    for d in &diags {
+        match rep.as_mut() {
+            Some(r) => r.diag(sources, d),
+            None => report_diag(sources, d),
+        }
+    }
+    if let Some(r) = rep.as_mut() {
+        r.at("check");
+    }
+    let errors = diags.iter().filter(|d| !d.is_warning()).count();
+    let prog = match (prog, errors) {
+        (Some(p), 0) => p,
+        _ => {
+            return match rep {
+                Some(mut r) => r.finish(1),
+                None => {
+                    eprintln!("{errors} error(s); not running any test");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+    };
+    let shown = sources.files.get(sources.entry).map(|f| f.path.display().to_string()).unwrap_or_default();
+    if prog.tests.is_empty() {
+        // Not an error: a project with no tests is a project, and a runner that
+        // failed on it would make `midad test` unusable before the first test is
+        // written. It says so instead of printing nothing.
+        return done(
+            rep,
+            "test",
+            vec![("tests", serde_json::json!([])), ("passed", serde_json::json!(0)), ("failed", serde_json::json!(0))],
+            Some(format!("{shown}: no test blocks")),
+            0,
+        );
+    }
+    let prog: &'static midad_core::ast::Program<'static> = Box::leak(Box::new(prog));
+    let outcomes = midad_core::testrun::run(prog, sources, RUN_FUEL, run_budget());
+    let passed = outcomes.iter().filter(|o| o.ok).count();
+    let failed = outcomes.len() - passed;
+    if rep.is_none() {
+        for o in &outcomes {
+            outln!("{}  {}  {}:{}", if o.ok { "ok  " } else { "FAIL" }, o.name, o.file, o.line);
+            if let Some(f) = &o.failure {
+                outln!("      {}", f.message);
+                if f.file != o.file || f.line != o.line {
+                    outln!("      at {}:{}", f.file, f.line);
+                }
+            }
+            if !o.ok {
+                for line in o.output.lines() {
+                    outln!("      | {line}");
+                }
+            }
+        }
+        if failed == 0 {
+            outln!("{passed} passed");
+        } else {
+            outln!("{passed} passed, {failed} failed");
+        }
+    }
+    let tests: Vec<serde_json::Value> = outcomes
+        .iter()
+        .map(|o| {
+            serde_json::json!({
+                "name": o.name,
+                "file": o.file,
+                "line": o.line,
+                "ok": o.ok,
+                "message": o.failure.as_ref().map(|f| f.message.clone()),
+                "failure_file": o.failure.as_ref().map(|f| f.file.clone()),
+                "failure_line": o.failure.as_ref().map(|f| f.line),
+                "output": o.output,
+            })
+        })
+        .collect();
+    done(
+        rep,
+        "test",
+        vec![("tests", serde_json::json!(tests)), ("passed", serde_json::json!(passed)), ("failed", serde_json::json!(failed))],
+        None,
+        if failed == 0 { 0 } else { 1 },
+    )
 }
 
 fn build(sources: &Sources, path: &str, flags: &[String], mut rep: Option<CmdReport>) -> ExitCode {

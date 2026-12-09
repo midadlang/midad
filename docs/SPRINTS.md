@@ -953,6 +953,34 @@ Steps, in this order, because each one leaves main green:
 6. Measure: the list-building loop in `bench/workloads` before and after, so the
    cost of the write-back (if any) is a number and not a claim.
 
+## Sprint: `test` blocks and `midad test` (Dec 9)
+
+One new block tag and one new subcommand, so a library can ship its tests with
+its code.
+
+- `test:NAME` blocks are parsed into `Program::tests` and keep their body. They
+  are the one block an import keeps: importing a library brings its tests, and
+  the renamer walks them, so a test in `lib.md` still resolves `greet()` after
+  the module prefix goes on.
+- `midad test <file.md|dir>` runs every block, one fresh runtime each, and prints
+  `ok`/`FAIL`, the test name, the file and the line, then the failure and where
+  it happened, then the counts. Exit 1 when one failed. `--json` is the same
+  report as one object.
+- `assert(condition)` and `assert_eq(got, expected)` are the two builtins, in the
+  interpreter only, reachable from a test body and from nowhere else: the
+  checker's table does not carry them, so `exec` still answers `unknown function`.
+- New diagnostics `E0174` (bad test name), `E0175` (empty test) and `E0176` (two
+  tests with one name), with their rows in DIAGNOSTICS.md.
+- No measurement: nothing here is on a hot path. `midad run` is unchanged, the C
+  and Cranelift backends never see a test block, and `four_paths.rs` is untouched
+  because no builtin a compiled program can call was added.
+- Left to the checker work, deliberately: a `test` body is parsed and run but not
+  type-checked. The seam is `testrun::test_builtin`, which declares `assert` and
+  `assert_eq` for the checker; the walk over `Program::tests` belongs in
+  `check.rs` beside the one over `commands`.
+- Also not built: setup and teardown, `--filter`, a parallel run, and treating a
+  `test` block as an entry point. `midad test` drops `E0222` for that reason,
+  because it does not run the program, and `midad check` still reports it.
 ## Sprint: a lockfile, and `vendor --update` (Dec 9)
 
 What was missing: `midad vendor` recorded fingerprints only, so a project could

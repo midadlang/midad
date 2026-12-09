@@ -277,6 +277,7 @@ pub fn parse_at(src: &str, start: usize, end: usize) -> Result<(Program<'_>, Vec
         routes: vec![],
         commands: vec![],
         html: vec![],
+        tests: vec![],
     };
 
     // --- block splitting ---------------------------------------------
@@ -330,7 +331,7 @@ fn misspelled_block_kind(kind: &str) -> Option<&'static str> {
         "toml", "html", "css", "js", "ts", "rust", "go", "diff", "console", "plaintext", "http", "ini",
     ];
     const BARE: [&str; 5] = ["state", "exec", "fn", "types", "before"];
-    const PREFIXED: [&str; 4] = ["route", "command", "native", "html"];
+    const PREFIXED: [&str; 5] = ["route", "command", "native", "html", "test"];
     if DOC_LANGS.contains(&kind) {
         return None;
     }
@@ -394,7 +395,7 @@ fn handle_block_inner<'a>(src: &'a str, info: &str, start: usize, end: usize, pr
     let _ = info;
     let fence_line = src[start..end].lines().next().unwrap_or("");
     let kind: &'a str = fence_line.trim_start().trim_start_matches(['`', '~']).split_whitespace().next().unwrap_or("");
-    let known = kind == "state" || kind == "exec" || kind == "fn" || kind == "types" || kind == "ai:intent" || kind == "before" || kind.starts_with("native:") || kind.starts_with("route:") || kind.starts_with("command:") || kind.starts_with("html:");
+    let known = kind == "state" || kind == "exec" || kind == "fn" || kind == "types" || kind == "ai:intent" || kind == "before" || kind.starts_with("native:") || kind.starts_with("route:") || kind.starts_with("command:") || kind.starts_with("html:") || kind.starts_with("test:");
     if !known {
         // Ordinary code block: documentation only. But a tag one character away
         // from a block kind is a typo, and a typo turns code into prose while
@@ -409,7 +410,7 @@ fn handle_block_inner<'a>(src: &'a str, info: &str, start: usize, end: usize, pr
                     span.start,
                     span.len,
                 )
-                .help(format!("did you mean `{want}`? the block tags are `state`, `exec`, `fn`, `types`, `before`, `ai:intent`, `route:METHOD PATH`, `command:NAME`, `native:NAME` and `html:NAME`")),
+                .help(format!("did you mean `{want}`? the block tags are `state`, `exec`, `fn`, `types`, `before`, `ai:intent`, `route:METHOD PATH`, `command:NAME`, `native:NAME`, `html:NAME` and `test:NAME`")),
             );
         }
         return;
@@ -526,6 +527,33 @@ fn handle_block_inner<'a>(src: &'a str, info: &str, start: usize, end: usize, pr
             Ok(nodes) => prog.html.push(HtmlTemplate { name, nodes, span }),
             Err(m) => diags.push(err("E0253", format!("`html:{name}`: {m}"), start, first_nl)),
         }
+    } else if let Some(name) = kind.strip_prefix("test:") {
+        // A test's name is one word, like a command's: the report prints it, and
+        // a name with a space in it would need a second rule for where it ends.
+        if !is_ident(name) {
+            diags.push(
+                err("E0174", format!("invalid test name `{name}`"), start, first_nl)
+                    .help("name a test with letters, digits and underscores, starting with a letter: ```test:adds_two_numbers"),
+            );
+            return;
+        }
+        if prog.tests.iter().any(|t| t.name == name) {
+            diags.push(
+                err("E0176", format!("`test:{name}` is defined twice"), start, first_nl)
+                    .help("two tests in one file cannot carry the same name: rename one, or move it to another file"),
+            );
+            return;
+        }
+        if lines.is_empty() {
+            diags.push(
+                err("E0175", format!("`test:{name}` block is empty"), start, first_nl)
+                    .help("a test needs at least one statement, or it proves nothing"),
+            );
+            return;
+        }
+        let mut bp = BP { lines: &lines, src, cur: 0, diags, for_seq: 0, failed };
+        let body = bp.stmts();
+        prog.tests.push(TestBlock { name, body, span });
     } else if let Some(name) = kind.strip_prefix("native:") {
         if !is_ident(name) {
             diags.push(err("E0110", format!("invalid native name `{name}`"), start, first_nl));
