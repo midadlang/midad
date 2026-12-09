@@ -56,7 +56,15 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
 printf 'install: midad %s for %s\n' "$version" "$target"
-curl -fsSL "$base/$asset" -o "$tmp/$asset" || fail "no archive at $base/$asset"
+if ! curl -fsSL "$base/$asset" -o "$tmp/$asset"; then
+  # 0.7.0 went out without the macOS arm64 archive: no Apple-silicon runner was
+  # assigned to the release job. A later release may attach one, so the download
+  # is still tried and only its failure explains itself.
+  if [ "$target" = "aarch64-apple-darwin" ]; then
+    fail "this release has no macOS Apple silicon archive ($base/$asset). Build from a checkout instead: https://midad.dev/docs/getting-started/install/"
+  fi
+  fail "no archive at $base/$asset"
+fi
 curl -fsSL "$base/$asset.sha256" -o "$tmp/$asset.sha256" || fail "no checksum at $base/$asset.sha256"
 
 expected="$(cut -d' ' -f1 "$tmp/$asset.sha256")"

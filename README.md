@@ -138,8 +138,11 @@ next to it:
 | --- | --- |
 | `midad-x86_64-unknown-linux-gnu.tar.gz` | glibc 2.34 or newer (Ubuntu 22.04+, Debian 12+) |
 | `midad-aarch64-unknown-linux-gnu.tar.gz` | glibc 2.39 or newer (Ubuntu 24.04+) |
-| `midad-aarch64-apple-darwin.tar.gz` | macOS on Apple silicon |
 | `midad-x86_64-apple-darwin.tar.gz` | macOS on Intel |
+
+There is no `midad-aarch64-apple-darwin.tar.gz` in this release: no
+Apple-silicon runner was assigned to the job that builds it. On Apple silicon,
+build from a checkout instead.
 
 Each archive holds two files: the `midad` binary and `libmidad_rt.a`, the runtime
 archive a whole-program Cranelift build links against. Keep them in the same
@@ -458,6 +461,8 @@ Next:
 
 - [docs/IDENTITY.md](docs/IDENTITY.md): what this language is for, what it does
   not solve, and what we would have to prove
+- [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md): the four rules this project holds
+  itself to, and how to check each one
 
 | | |
 | --- | --- |

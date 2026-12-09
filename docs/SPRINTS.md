@@ -101,7 +101,10 @@ Goal: clear the first feedback round, macOS first, without breaking any path.
 | 3 | Native parity for state, routes, commands, imports, `split`, `join`, `keys`, plus a memory strategy for the C backend | his tester | planned | Reproduced first, and most of the claim does not hold: `state`, `imports`, `split`, `join` and `keys` already build and run natively on both backends. The real gap is routes and commands, and the C backend's memory. Plan below. |
 
 Parked, not on `main`: the language-server project overlay (`load_with`) sits on
-branch `lsp-wip`, because the LSP work is paused and `main` stays as it is.
+branch `lsp-wip`, because the LSP work is paused and `main` stays as it is. The
+server that ships now (`crates/midad-lsp`, `docs/EDITORS.md`) does that splice in
+its own crate, so the overlay is superseded rather than needed: nothing in
+`midad-core` had to change.
 
 ## Sprint 2
 
