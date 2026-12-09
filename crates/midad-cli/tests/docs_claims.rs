@@ -459,12 +459,14 @@ fn the_landing_page_states_what_the_parity_report_measures() {
             Some(0),
             "{name} is excused as a by-design refusal, but it does not run under the interpreter"
         );
-        for backend in backends.as_array().expect("the refused backends are a list") {
-            let b = backend.as_str().expect("a backend name");
-            let err = row[b]["error"].as_str().unwrap_or("");
+        for (backend, names) in backends
+            .as_object()
+            .expect("the refused backends map to the backend they name")
+        {
+            let named = names.as_str().unwrap_or("");
             assert!(
-                err.contains("--backend"),
-                "{name} is excused because {b} refused it, but {b}'s message does not name another backend to use"
+                !named.is_empty() && named != backend,
+                "{name} is excused because {backend} refused it, but {backend} names {named:?} instead of another backend"
             );
         }
     }

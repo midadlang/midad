@@ -72,7 +72,7 @@ def manifest_entry(path):
 
 
 def documented_refusal(error, backend, interpreter_exit, server):
-    """Whether a backend's failure to build is that backend's own refusal.
+    """The backend a refusal tells the reader to use, or None.
 
     Fail-closed, because the alternative is a rule that reads "refused equals
     fine" and quietly excuses a real build failure. All four must hold: the
@@ -80,11 +80,17 @@ def documented_refusal(error, backend, interpreter_exit, server):
     is not a server example; the message says which backend to use instead; and
     that backend is a different one from the one that refused. Anything else
     stays a miss.
+
+    The full error text is what this reads, never the truncated copy stored in
+    the report: a message can grow a prefix and push the backend name past the
+    cut, which would silently turn a refusal into a miss.
     """
     if server or interpreter_exit != 0:
-        return False
+        return None
     named = re.search(r"--backend\s+([a-z]+)", error)
-    return bool(named) and named.group(1) != backend
+    if not named or named.group(1) == backend:
+        return None
+    return named.group(1)
 
 
 def main():
@@ -111,15 +117,16 @@ def main():
             b = subprocess.run([BIN, "build", "--native-all", "--backend", backend, path, "-o", exe],
                                capture_output=True, text=True, cwd=ROOT)
             if b.returncode != 0 or not os.path.exists(exe):
-                row[backend] = {"built": False,
-                                "error": (b.stderr or b.stdout).strip()[:200]}
+                full = (b.stderr or b.stdout).strip()
+                row[backend] = {"built": False, "error": full[:200]}
                 # A backend that refuses this program by name, and says which
                 # backend to use instead, is not a failure to build: it is the
                 # documented answer for a program that backend cannot carry.
                 # The row still does not match all three paths, and the report
                 # names it, so the count on the landing page stays measured.
-                if documented_refusal(row[backend]["error"], backend, rc, server):
-                    row.setdefault("refused_by", []).append(backend)
+                named = documented_refusal(full, backend, rc, server)
+                if named:
+                    row.setdefault("refused_by", {})[backend] = named
                 if refusal and os.path.exists(exe):
                     ok = agree = False   # a refused file must leave no binary
                 ok = False
@@ -158,8 +165,9 @@ def main():
           % (len(covered), len(buildable)))
     if refused_one:
         print("  %d refused by one backend by name, built and agreed on the others: %s"
-              % (len(refused_one), ", ".join("%s (%s)" % (k, "/".join(v))
-                                              for k, v in sorted(refused_one.items()))))
+              % (len(refused_one), ", ".join(
+                  "%s (%s)" % (k, ", ".join("%s -> %s" % (b, n) for b, n in sorted(v.items())))
+                  for k, v in sorted(refused_one.items()))))
     print("  excluded: %d server examples are interpreter-only by design (%s); "
           "%d refusal example must not run anywhere (%s)"
           % (len(servers), ", ".join(servers) or "none",
