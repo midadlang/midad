@@ -14,7 +14,6 @@
 
 use std::path::{Path, PathBuf};
 
-use midad_core::project::Sources;
 use midad_native::native_sources::NativeSources;
 
 /// Build the project's C and C++ sources into a shared object and load it into
