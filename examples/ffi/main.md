@@ -22,10 +22,10 @@ lines.
 ```fn
 extern "C" fn mx_add(a: number, b: number): number;
 
-extern "C" fn mx_scale(value: number, by: number): number;
+extern "C" fn scale(value: number, by: number): number as "mx_scale";
 
 function main() {
   print("add: " + str(mx_add(20, 22)));
-  print("scale: " + str(mx_scale(21, 2)));
+  print("scale: " + str(scale(21, 2)));
 }
 ```

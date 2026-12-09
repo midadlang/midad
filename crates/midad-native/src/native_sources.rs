@@ -54,6 +54,9 @@ pub struct NativeSources {
     pub cflags: Vec<String>,
     /// Extra flags for the C++ compiler.
     pub cxxflags: Vec<String>,
+    /// Raw arguments for the link command, placed after the objects and the
+    /// libraries.
+    pub ldflags: Vec<String>,
 }
 
 impl NativeSources {
@@ -101,9 +104,10 @@ impl NativeSources {
                 "libs" => out.libs.extend(values.iter().map(|v| lib_arg(root, v))),
                 "cflags" => out.cflags.extend(values),
                 "cxxflags" => out.cxxflags.extend(values),
+                "ldflags" => out.ldflags.extend(values),
                 other => {
                     return Err(NativeError::Backend(format!(
-                        "{}: `[native]` has no key `{other}`: the keys are sources, include, libs, cflags and cxxflags",
+                        "{}: `[native]` has no key `{other}`: the keys are sources, include, libs, cflags, cxxflags and ldflags",
                         manifest.display()
                     )))
                 }
@@ -221,6 +225,14 @@ impl NativeSources {
         self.libs.clone()
     }
 
+    /// Raw arguments for the link command, placed after the objects and the
+    /// libraries so a flag that pairs with another (`--whole-archive` and its
+    /// `--no-whole-archive`) or sets the runtime path does what it would do on a
+    /// hand-written link line.
+    pub fn link_flags(&self) -> Vec<String> {
+        self.ldflags.clone()
+    }
+
     /// Build every source into a shared object at `out`, which is what the
     /// interpreter loads so `dlsym` finds the symbols a program declares
     /// `extern`. `-shared -fPIC` is the same pair the route-handler library is
@@ -232,7 +244,7 @@ impl NativeSources {
         }
         crate::phase("linking the native library");
         let mut cmd = Command::new(self.linker());
-        cmd.args(["-shared", "-fPIC", "-pthread", "-o"]).arg(out).args(&objects).args(self.link_libs());
+        cmd.args(["-shared", "-fPIC", "-pthread", "-o"]).arg(out).args(&objects).args(self.link_libs()).args(self.link_flags());
         let output = cmd.output().map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 missing_compiler(self.linker(), None)

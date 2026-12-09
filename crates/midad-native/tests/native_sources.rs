@@ -193,6 +193,32 @@ fn a_key_this_module_does_not_know_is_refused_rather_than_ignored() {
     let said = err.to_string();
     assert!(said.contains("has no key `source`"), "{said}");
     assert!(said.contains("sources"), "the message lists the keys it does have: {said}");
+    assert!(said.contains("ldflags"), "the message lists ldflags too: {said}");
+}
+
+#[test]
+fn ldflags_reach_the_link_line() {
+    if !have("cc") {
+        eprintln!("skipping: no C compiler on PATH");
+        return;
+    }
+    // An rpath is only observable in what the linker produced, so this reads it
+    // back out of the shared object instead of trusting the command it built.
+    let dir = project(
+        "ldflags",
+        "[project]\nname = \"t\"\nentry = \"main.md\"\n\n[native]\nsources = [\"native/a.c\"]\nldflags = [\"-Wl,-rpath,/tmp/midad-ldflags-probe\"]\n",
+        &[("native/a.c", "int mx_a(void) { return 1; }\n")],
+    );
+    let sources = NativeSources::load(&dir).expect("the manifest parses");
+    assert_eq!(sources.link_flags(), vec!["-Wl,-rpath,/tmp/midad-ldflags-probe".to_string()]);
+    let so = dir.join("liba.so");
+    sources.build_shared(&so).expect("the shared object links");
+    let Ok(out) = Command::new("readelf").arg("-d").arg(&so).output() else {
+        eprintln!("skipping the rpath half: no readelf on PATH");
+        return;
+    };
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(text.contains("/tmp/midad-ldflags-probe"), "the linker was given the rpath: {text}");
 }
 
 #[test]

@@ -130,6 +130,20 @@ fn extern_name(line: &str) -> Option<String> {
     if name.is_empty() || name.chars().next().is_some_and(|c| c.is_ascii_digit()) {
         return None;
     }
+    // `as "mx_scale"` names the C symbol the object exports, and that is the
+    // name the linker has to find: the program's own name never reaches C.
+    let tail = &after_fn.trim_start()[name.len()..];
+    let mut tokens = tail.split_whitespace();
+    while let Some(token) = tokens.next() {
+        if token == "as" {
+            if let Some(next) = tokens.next() {
+                let symbol = next.trim_matches(|c| c == '"' || c == ';').to_string();
+                if !symbol.is_empty() {
+                    return Some(symbol);
+                }
+            }
+        }
+    }
     Some(name)
 }
 
@@ -149,6 +163,21 @@ mod tests {
     fn a_line_that_declares_nothing_is_skipped() {
         assert!(extern_name("a string with extern in it").is_none());
         assert!(extern_name("externally").is_none());
+    }
+
+    /// The name in quotes is the C symbol. The program's own name never reaches
+    /// C, so the symbol the linker has to find is the one after `as`.
+    #[test]
+    fn a_renamed_declaration_names_the_c_symbol() {
+        assert_eq!(
+            extern_name("extern \"C\" fn scale(v: number, by: number): number as \"mx_scale\";").as_deref(),
+            Some("mx_scale")
+        );
+        assert_eq!(
+            extern_name("extern \"C\" fn scale(v: number): number as \"mx_scale\" ;").as_deref(),
+            Some("mx_scale")
+        );
+        assert_eq!(extern_name("extern \"C\" fn mx_add(a: number): number;").as_deref(), Some("mx_add"));
     }
 
     /// The interpreted half proved without the language: the example's own C

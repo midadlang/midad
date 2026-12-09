@@ -103,6 +103,7 @@ pub fn build_program_c_project(
         .args(&objects)
         .args(native.link_libs())
         .args(["-o", out])
+        .args(native.link_flags())
         .output();
     match output {
         Ok(o) if o.status.success() => {

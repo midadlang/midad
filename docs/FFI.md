@@ -30,6 +30,7 @@ include = ["native/include"]
 libs = ["m"]
 cflags = ["-DMY_FLAG"]
 cxxflags = ["-std=c++20"]
+ldflags = ["-Wl,-rpath,$ORIGIN"]
 ```
 
 | Key | What it is |
@@ -39,6 +40,7 @@ cxxflags = ["-std=c++20"]
 | `libs` | Libraries to link: `m` and `-lm` both mean `-lm`; something that names a file (`native/libfoo.a`) is passed as a path. |
 | `cflags` | Extra flags for the C compiler, and for the C++ compiler too. |
 | `cxxflags` | Extra flags for the C++ compiler only. |
+| `ldflags` | Raw arguments for the link command, placed after the objects and the libraries on both link shapes below, so `-Wl,--whole-archive`/`-Wl,--no-whole-archive` and `-Wl,-rpath,...` do what they do on a hand-written link line. |
 
 Every key is optional, and a project without a `[native]` table builds exactly
 the way it built before this existed. A key this table does not know is an
@@ -62,13 +64,14 @@ generated C that the backend writes is compiled with `-x c` under `c++`, so a
 
 A native build links the objects into the executable it produces, next to the
 generated C, with the same `-O2 -fno-math-errno -pthread` and, on Linux, `-ldl`
-that every native build uses. That is a static link, like the rest of the
+that every native build uses. The objects come first, then the libraries, then
+`ldflags`. That is a static link, like the rest of the
 native path: the binary needs no compiler and no library at run time beyond what
 the project itself links.
 
 The interpreted run cannot link anything into the program, because the program
 is already running. So it builds the same objects into a shared object
-(`cc -shared -fPIC` or `c++ -shared -fPIC`, plus the libraries) and loads it
+(`cc -shared -fPIC` or `c++ -shared -fPIC`, plus the libraries, plus `ldflags`) and loads it
 with `RTLD_NOW | RTLD_GLOBAL` before the program starts. `RTLD_GLOBAL` is the
 part that matters: the interpreter resolves an `extern` symbol by name against
 the process image, and a library loaded `RTLD_LOCAL` is in the process but not
@@ -122,7 +125,7 @@ the fix is a thin `extern "C"` function in the `.cpp` file that does the work.
 | A declared symbol nothing defines | `` `mx_add` is declared `extern` in main.md, and no .c or .cpp file listed under `[native] sources` in midad.toml defines it. Add the definition, or fix the name in main.md. `` |
 | A C++ name without `extern "C"` | The message above, with the file and line of the definition. |
 | A source the manifest lists that is not there | `` midad.toml: `[native] sources` lists `native/nope.c`, and there is no such file (looked for /path/to/project/native/nope.c) `` |
-| A key the table does not have | `` midad.toml: `[native]` has no key `source`: the keys are sources, include, libs, cflags and cxxflags `` |
+| A key the table does not have | `` midad.toml: `[native]` has no key `source`: the keys are sources, include, libs, cflags, cxxflags and ldflags `` |
 
 A link that succeeds is checked against the program's `extern` declarations
 before the build is called a success: a symbol nothing calls is not a link
