@@ -65,5 +65,9 @@ fn a_refusal_names_the_function_it_came_from() {
         .expect("spawn midad");
     let err = String::from_utf8_lossy(&build.stderr);
     assert!(!build.status.success(), "expected the build to be refused:\n{err}");
-    assert!(err.contains("in function `calc`"), "the refusal should name the function:\n{err}");
+    assert_eq!(
+        err.trim(),
+        "no native build for `calc`: the Cranelift backend does not cover it: call to non-native function int_or in native subset (in function `calc`)",
+        "the refusal should name the function and the reason, once each:\n{err}"
+    );
 }

@@ -378,6 +378,11 @@ fn merge_into<'a>(into: &mut Program<'a>, from: Program<'a>, diags: &mut Vec<Dia
         dup(h.name, "html template", h.span, &into.html, |x| x.name, diags);
         into.html.push(h);
     }
+    // A test is the one block an import keeps: the point of shipping a library's
+    // tests with its code is that importing the library brings them. The names
+    // are not checked for duplicates across files, because the report says which
+    // file each test came from, and two modules may each test their own `add`.
+    into.tests.extend(from.tests);
     // `from.exec`, `from.routes` and `from.commands` are dropped: importing a
     // library must not run code or serve a route. Dropping them silently would
     // be the worst outcome, a file that looks like it runs and does not, so
@@ -869,6 +874,11 @@ fn rename_program<'a>(p: &mut Program<'a>, alias: Option<&str>, aliases: &BTreeS
     }
     for c in &mut p.commands {
         r.stmts(&mut c.body);
+    }
+    for t in &mut p.tests {
+        let mut locals: BTreeSet<&'a str> = BTreeSet::new();
+        collect_locals(&t.body, &mut locals);
+        r.nested(locals).stmts(&mut t.body);
     }
     for h in &mut p.html {
         r.nodes(&mut h.nodes);

@@ -24,8 +24,11 @@ A plain list, so you find the wall before you hit it. Nothing here is a plan;
 - **No generics, no closures, no function values.** A function name can be an
   argument for a `fn` parameter and nothing else. See "Functions are arguments,
   not values" below.
-- **No tests framework and no debugger.** `midad check`, `midad fmt` and running the
-  program are the tooling.
+- **Tests are blocks, not a framework, and there is no debugger.** A `test:NAME`
+  block and `midad test` run `assert`/`assert_eq` next to the code they are
+  about; what is missing is a type-check of the body, setup and teardown, a
+  filter and a parallel run. `midad check`, `midad fmt` and running the program
+  are the rest of the tooling.
 
 ## Types
 
