@@ -39,8 +39,8 @@ A check earns the share of its points its measurement supports, and a check that
 | check | measured, and where it came from | earned |
 | --- | --- | ---: |
 | page validation | every page is checked for one H1, a description, a canonical URL, a table header, a language on every code block and a link target that exists, and the site workflow builds twice and compares the bytes (`website/build.py`, `.github/workflows/pages.yml`) | 3 of 3 |
-| examples executed | 122 examples across the site's pages, each run at build time with its output compared against the text printed next to it (`website/content/`, `website/build.py`) | 3 of 3 |
-| reference generated from the compiler | 5 reference pages from `midad spec` and `midad explain`, one page per diagnostic code (98 codes), and the CLI page from the binary's own usage text (`website/build.py` (`build_generated`), `midad spec --json`, `midad explain --json`) | 3 of 3 |
+| examples executed | 123 examples across the site's pages, each run at build time with its output compared against the text printed next to it (`website/content/`, `website/build.py`) | 3 of 3 |
+| reference generated from the compiler | 5 reference pages from `midad spec` and `midad explain`, one page per diagnostic code (103 codes), and the CLI page from the binary's own usage text (`website/build.py` (`build_generated`), `midad spec --json`, `midad explain --json`) | 3 of 3 |
 | surface and gaps covered | 18 of 18 capabilities have a page; 6 of 10 gaps are named in docs/LIMITS.md (not named there: `test` blocks and a test runner, a debugger, time zones and local time, structured diagnostics in JSON for editors); the checklist is stale for `test` blocks and a test runner, a debugger (`website/content/`, `docs/LIMITS.md`) | 1.71 of 2 |
 | claims tested | 10 claim tests in `docs_claims.rs` (permissions, sentences, links), and 4 test files that hold a document to the thing that generates it (`crates/midad-cli/tests/`) | 2 of 2 |
 | shipped library documented | `lib/midad-web` holds 10 pages (README.md, answer.md, client.md, demo.md, passwords.md, request.md, responses.md, session.md, validate.md, view.md); 10 of them have a page on the site, linked from its navigation (`lib/midad-web/`, `website/content/web/`, `website/build.py` (`NAV`)) | 2 of 2 |
@@ -54,11 +54,11 @@ A check earns the share of its points its measurement supports, and a check that
 
 | check | measured, and where it came from | earned |
 | --- | --- | ---: |
-| suite size | 723 tests in 71 integration files; 14535 test lines against 28804 lines of Rust outside `tests/` (0.50 lines per line) (`crates/*/tests/`, `crates/*/src/`) | 4 of 4 |
+| suite size | 772 tests in 78 integration files; 16303 test lines against 30243 lines of Rust outside `tests/` (0.54 lines per line) (`crates/*/tests/`, `crates/*/src/`) | 4 of 4 |
 | gates on every push | 10 of 10: clippy, warnings as errors, the whole test suite, native-handler parity, framework copies identical, example parity across backends, the permission corpus, the site build and its determinism, every prerendered page is visible, the eval reference solutions, the committed site page is the export of site.md (`.github/workflows/ci.yml`, `.github/workflows/pages.yml`) | 4 of 4 |
 | a second operating system | the macOS job runs clippy and the whole suite with no `continue-on-error`, so a macOS-only failure fails the run (`.github/workflows/ci.yml` (`test-macos`)) | 3 of 3 |
 | coverage | no coverage tool is configured (`.github/workflows/`, `Cargo.toml`) | 0 of 2 |
-| fuzzing | 3 structured-mutation test files (fuzz_lite.rs, fuzz_mutate.rs, fuzz_structured.rs); no coverage-guided fuzzer (`crates/midad-core/tests/`) | 1 of 2 |
+| fuzzing | 3 structured-mutation test files (fuzz_lite.rs, fuzz_mutate.rs, fuzz_structured.rs); no coverage-guided fuzzer (the harness in `fuzz/` builds its own cases) (`crates/midad-core/tests/`, `fuzz/`) | 1 of 2 |
 | **dimension** | **the rows above, added up** | **12 of 15** |
 
 **How to move it.** Add a coverage measurement (`cargo llvm-cov` or `tarpaulin`) so the share of the code the suite reaches is a number instead of a guess: that is the two points sitting at zero. Fuzzing is three structured-mutation test files, and a coverage-guided fuzzer would earn the other point.
@@ -80,7 +80,7 @@ A check earns the share of its points its measurement supports, and a check that
 
 | check | measured, and where it came from | earned |
 | --- | --- | ---: |
-| diagnostics | 98 codes, 96 of them named by a test, one page per code; no JSON form (`docs/ROADMAP.md` says it is not built) (`crates/midad-core/`, `crates/midad-cli/tests/error_codes.rs`, `midad explain --json`) | 3.5 of 4 |
+| diagnostics | 103 codes, 97 of them named by a test, one page per code; no JSON form (`docs/ROADMAP.md` says it is not built) (`crates/midad-core/`, `crates/midad-cli/tests/error_codes.rs`, `midad explain --json`) | 3.5 of 4 |
 | formatter | `midad fmt` and `midad fmt --check`; page yes, directory test yes (`website/content/cli/fmt.md`, `crates/midad-cli/tests/fmt_dir.rs`) | 3 of 3 |
 | language server | `crates/midad-lsp` publishes the checker's diagnostics over stdio on `didOpen`, `didChange` and `didClose`; no completion, hover, code actions or formatting, and no editor client shipped for it (`crates/midad-lsp/`, `docs/EDITORS.md`) | 2 of 4 |
 | playground | a playground page is published (`website/content/playground.md`) | 2 of 2 |
