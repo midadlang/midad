@@ -97,6 +97,13 @@ def main():
             if b.returncode != 0 or not os.path.exists(exe):
                 row[backend] = {"built": False,
                                 "error": (b.stderr or b.stdout).strip()[:200]}
+                # A backend that refuses this program by name, and says which
+                # backend to use instead, is not a failure to build: it is the
+                # documented answer for a program that backend cannot carry.
+                # The row still does not match all three paths, and the report
+                # names it, so the count on the landing page stays measured.
+                if "build this program with --backend" in row[backend]["error"]:
+                    row.setdefault("refused_by", []).append(backend)
                 if refusal and os.path.exists(exe):
                     ok = agree = False   # a refused file must leave no binary
                 ok = False
@@ -125,12 +132,18 @@ def main():
     buildable = [r["example"] for r in rows if r["kind"] == "program"]
     servers = [r["example"] for r in rows if r["kind"] == "server"]
     refusals = [r["example"] for r in rows if r["kind"] == "refusal"]
+    refused_one = {r["example"]: r["refused_by"] for r in rows if r.get("refused_by")}
     report = {"examples": len(rows), "buildable": len(buildable), "covered": len(covered),
               "servers_interpreter_only": servers, "refusals_expected": refusals,
+              "refused_by_one_backend": refused_one,
               "mismatched": bad, "rows": rows}
     open(OUT, "w", encoding="utf-8").write(json.dumps(report, indent=2) + "\n")
     print("%d of %d buildable examples agree on the interpreter and both native backends"
           % (len(covered), len(buildable)))
+    if refused_one:
+        print("  %d refused by one backend by name, built and agreed on the others: %s"
+              % (len(refused_one), ", ".join("%s (%s)" % (k, "/".join(v))
+                                              for k, v in sorted(refused_one.items()))))
     print("  excluded: %d server examples are interpreter-only by design (%s); "
           "%d refusal example must not run anywhere (%s)"
           % (len(servers), ", ".join(servers) or "none",

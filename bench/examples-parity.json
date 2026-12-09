@@ -1,6 +1,6 @@
 {
-  "examples": 20,
-  "buildable": 11,
+  "examples": 21,
+  "buildable": 12,
   "covered": 11,
   "servers_interpreter_only": [
     "http_routes.md",
@@ -15,8 +15,38 @@
   "refusals_expected": [
     "plain.md"
   ],
+  "refused_by_one_backend": {
+    "ffi/main.md": [
+      "cranelift"
+    ]
+  },
   "mismatched": [],
   "rows": [
+    {
+      "example": "ffi/main.md",
+      "kind": "program",
+      "interpreter": {
+        "exit": 0,
+        "stdout": "add: 42\nscale: 42\n",
+        "stderr": "",
+        "output": "add: 42\nscale: 42\n"
+      },
+      "cranelift": {
+        "built": false,
+        "error": "native build failed: unsupported in native subset: `mx_add` is an `extern \"C\"` function, and the Cranelift backend cannot call a linked symbol yet: build this program with --backend c"
+      },
+      "refused_by": [
+        "cranelift"
+      ],
+      "c": {
+        "built": true,
+        "exit": 0,
+        "stdout": "add: 42\nscale: 42\n",
+        "stderr": ""
+      },
+      "match": false,
+      "agree": true
+    },
     {
       "example": "function_refs.md",
       "kind": "program",

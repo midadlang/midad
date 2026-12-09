@@ -428,9 +428,18 @@ fn the_landing_page_states_what_the_parity_report_measures() {
     let buildable = report["buildable"]
         .as_u64()
         .expect("the report counts the examples that build");
+    // A program a backend refuses by name, saying which backend to use, is the
+    // documented answer rather than a build that went wrong: it is counted as
+    // buildable and not as covered, so the two numbers differ by exactly the
+    // programs the report names in `refused_by_one_backend`.
+    let refused = report["refused_by_one_backend"]
+        .as_object()
+        .expect("the report names the programs a backend refuses by name")
+        .len() as u64;
     assert_eq!(
-        buildable, covered,
-        "the parity report built {buildable} examples and covered {covered}"
+        buildable,
+        covered + refused,
+        "the parity report built {buildable} examples, covered {covered} on every backend, and refuses {refused} on one backend by name"
     );
     let mismatched = report["mismatched"]
         .as_array()

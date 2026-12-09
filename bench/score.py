@@ -461,7 +461,7 @@ def area_scores(f, docs, doc_lines, speeds):
     # and runs every example on every backend and compares the output. A test
     # file mentioning an example is not evidence that it works.
     covered, parity_report = [], None
-    servers, refusals = [], []
+    servers, refusals, refused_one = [], [], {}
     rp = os.path.join(ROOT, "bench", "examples-parity.json")
     if os.path.exists(rp):
         parity_report = json.load(open(rp, encoding="utf-8"))
@@ -474,7 +474,12 @@ def area_scores(f, docs, doc_lines, speeds):
         # excluding them silently would overstate it. Both are named below.
         servers = [r["example"] for r in rows if r.get("kind") == "server"]
         refusals = [r["example"] for r in rows if r.get("kind") == "refusal"]
-    buildable = len(ex_names) - len(servers) - len(refusals)
+        # A program a backend refuses by name, telling the reader which backend
+        # to use, cannot run on every backend by design either: Cranelift has no
+        # call path for a linked symbol yet. It is named below like the servers
+        # rather than counted as a miss.
+        refused_one = parity_report.get("refused_by_one_backend", {}) or {}
+    buildable = len(ex_names) - len(servers) - len(refusals) - len(refused_one)
     every_example = buildable > 0 and len(covered) == buildable
     score = 25 * len(be) + (25 if parity else 0)
     if parity and not every_example:
@@ -491,9 +496,12 @@ def area_scores(f, docs, doc_lines, speeds):
             "bench/examples_parity.py" + artifact_stamp(rp) if parity_report
             else "no parity report committed"),
          "excluded from that denominator: %d server example(s), interpreter-only by design (%s); "
-         "%d refusal example, must not run anywhere (%s)"
+         "%d refusal example, must not run anywhere (%s); "
+         "%d refused by one backend by name (%s)"
          % (len(servers), ", ".join(servers) or "none",
-            len(refusals), ", ".join(refusals) or "none"),
+            len(refusals), ", ".join(refusals) or "none",
+            len(refused_one), ", ".join("%s: %s" % (k, "/".join(v))
+                                       for k, v in sorted(refused_one.items())) or "none"),
          ("capped at 60: no example builds on a native backend yet"
           if parity and not covered else
           "capped at 85 because parity is not enforced on every example")

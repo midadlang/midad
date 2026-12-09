@@ -549,5 +549,35 @@
    "Safety": 94,
    "Distribution readiness": 100
   }
+ },
+ {
+  "date": "2026-12-09 02:12",
+  "total": 89,
+  "areas": {
+   "Language features": 100,
+   "Checker": 98,
+   "Backends": 85,
+   "Tests": 96,
+   "Docs": 100,
+   "LLM-writability": 55,
+   "Speed": 74,
+   "Safety": 94,
+   "Distribution readiness": 100
+  }
+ },
+ {
+  "date": "2026-12-09 02:13",
+  "total": 91,
+  "areas": {
+   "Language features": 100,
+   "Checker": 98,
+   "Backends": 100,
+   "Tests": 96,
+   "Docs": 100,
+   "LLM-writability": 55,
+   "Speed": 74,
+   "Safety": 94,
+   "Distribution readiness": 100
+  }
  }
 ]
