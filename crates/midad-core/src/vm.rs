@@ -143,7 +143,7 @@ fn in_place_kind(name: &str) -> Option<bool> {
         // nothing. `false`: it answers a new collection and leaves the argument
         // alone, so it takes the in-place path only when the answer is stored
         // straight back into that same slot (`m = put(m, ...)`).
-        "push" | "set_at" | "remove_at" | "sort" => Some(true),
+        "push" | "set_at" | "remove_at" | "sort" | "sort_by" => Some(true),
         "put" | "del" => Some(false),
         _ => None,
     }
